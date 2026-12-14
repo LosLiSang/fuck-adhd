@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node -e \"require('fs').writeFileSync('../backend/webdist/dist/.gitkeep','')\"",
     "preview": "vite preview"
   },
   "dependencies": {
