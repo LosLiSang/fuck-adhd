@@ -7,6 +7,11 @@ backend/focus-note.exe
 backend/fuck-adhd
 backend/fuck-adhd.exe
 desktop-gpui/target/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
 
 # Local runtime & secrets
 data/

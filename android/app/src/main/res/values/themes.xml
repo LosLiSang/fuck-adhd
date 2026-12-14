@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.FuckAdhd" parent="android:Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:statusBarColor">#161614</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+    </style>
+</resources>

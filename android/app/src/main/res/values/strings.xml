@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">fuck-adhd</string>
+    <string name="widget_name">眼前的事 (TODO)</string>
+    <string name="widget_empty">眼下已清空，点击打开添加一条</string>
+</resources>

@@ -52,7 +52,17 @@ body {
   font-size: 14px;
   line-height: 1.6;
   overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  touch-action: manipulation;
 }
 
 :focus-visible {
@@ -98,15 +108,17 @@ body {
   transition: transform var(--t-snap), box-shadow var(--t-snap), background-color var(--t-snap), color var(--t-snap);
 }
 
-.nb-btn:hover:not(:disabled) {
-  transform: translate(-3px, -3px);
-  box-shadow: 7px 7px 0 0 var(--color-ink);
-  background: var(--color-acid-lime);
-  color: var(--color-on-accent);
+@media (hover: hover) {
+  .nb-btn:hover:not(:disabled) {
+    transform: translate(-3px, -3px);
+    box-shadow: 7px 7px 0 0 var(--color-ink);
+    background: var(--color-acid-lime);
+    color: var(--color-on-accent);
+  }
 }
 
 .nb-btn:active:not(:disabled) {
-  transform: translate(4px, 4px);
+  transform: translate(3px, 3px);
   box-shadow: none;
 }
 
@@ -121,9 +133,11 @@ body {
   color: var(--color-on-accent);
 }
 
-.nb-btn-primary:hover:not(:disabled) {
-  background: var(--color-hot-pink);
-  color: var(--color-on-pink);
+@media (hover: hover) {
+  .nb-btn-primary:hover:not(:disabled) {
+    background: var(--color-hot-pink);
+    color: var(--color-on-pink);
+  }
 }
 
 .nb-btn-ink {
@@ -131,9 +145,11 @@ body {
   color: var(--color-on-ink);
 }
 
-.nb-btn-ink:hover:not(:disabled) {
-  background: var(--color-acid-lime);
-  color: var(--color-on-accent);
+@media (hover: hover) {
+  .nb-btn-ink:hover:not(:disabled) {
+    background: var(--color-acid-lime);
+    color: var(--color-on-accent);
+  }
 }
 
 .nb-input {
@@ -161,13 +177,15 @@ body {
   transition: transform var(--t-snap), box-shadow var(--t-snap);
 }
 
-.nb-card:hover {
-  transform: translate(-3px, -3px);
-  box-shadow: 7px 7px 0 0 var(--color-ink);
-}
+@media (hover: hover) {
+  .nb-card:hover {
+    transform: translate(-3px, -3px);
+    box-shadow: 7px 7px 0 0 var(--color-ink);
+  }
 
-.nb-memo-card:hover {
-  box-shadow: 7px 7px 0 0 var(--color-hot-pink);
+  .nb-memo-card:hover {
+    box-shadow: 7px 7px 0 0 var(--color-hot-pink);
+  }
 }
 
 .nb-todo-due {
@@ -175,13 +193,22 @@ body {
   box-shadow: 6px 6px 0 0 var(--color-hot-pink);
 }
 
-.nb-todo-due:hover {
-  box-shadow: 9px 9px 0 0 var(--color-hot-pink);
+@media (hover: hover) {
+  .nb-todo-due:hover {
+    box-shadow: 9px 9px 0 0 var(--color-hot-pink);
+  }
 }
 
-@media (max-width: 520px) {
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+@media (max-width: 859px) {
   .nb-panel {
     box-shadow: var(--shadow-sm);
+  }
+  main .nb-btn {
+    min-height: 36px;
   }
 }
 

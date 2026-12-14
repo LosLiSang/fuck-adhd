@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fuck-adhd-v2';
+const CACHE_NAME = 'fuck-adhd-v3';
 const SHELL_ASSETS = [
   '/',
   '/index.html',

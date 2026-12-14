@@ -4,6 +4,8 @@ import type { Memo, Syndication } from '../types';
 interface MemoPanelProps {
   memos: Memo[];
   searchQuery: string;
+  initialDraft?: string;
+  onConsumeInitialDraft?: () => void;
   onSearchChange: (q: string) => void;
   onCreate: (content: string) => Promise<void>;
   onUpdate: (id: number, content: string) => Promise<void>;
@@ -107,16 +109,29 @@ function renderSyndicationBadge(syn: Syndication) {
 export function MemoPanel({
   memos,
   searchQuery,
+  initialDraft,
+  onConsumeInitialDraft,
   onSearchChange,
   onCreate,
   onUpdate,
   onDelete,
   onOpenSyndicate,
 }: MemoPanelProps) {
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(() => localStorage.getItem('fn_memo_draft') || '');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editText, setEditText] = useState('');
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    localStorage.setItem('fn_memo_draft', draft);
+  }, [draft]);
+
+  useEffect(() => {
+    if (initialDraft && initialDraft.trim()) {
+      setDraft((prev) => (prev.trim() ? `${prev.trim()}\n${initialDraft.trim()}` : initialDraft.trim()));
+      onConsumeInitialDraft?.();
+    }
+  }, [initialDraft, onConsumeInitialDraft]);
 
   useEffect(() => {
     if (window.matchMedia('(pointer: fine)').matches) {
@@ -136,6 +151,7 @@ export function MemoPanel({
     if (!clean) return;
     await onCreate(clean);
     setDraft('');
+    localStorage.removeItem('fn_memo_draft');
     if (composerRef.current) {
       composerRef.current.style.height = '92px';
     }
