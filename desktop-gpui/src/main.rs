@@ -1,5 +1,6 @@
 mod api;
 mod win_topmost;
+mod win_tray;
 
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -11,6 +12,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use api::{Memo, SseReminder, Todo};
+use win_tray::TrayCommand;
 
 const UI_FONT: &str = "Noto Sans SC";
 const MONO_FONT: &str = "Maple Mono Normal NF CN";
@@ -359,6 +361,8 @@ struct FocusNoteApp {
     todo_input: Entity<InputState>,
     memo_input: Entity<TextareaState>,
     sse_rx: mpsc::Receiver<SseReminder>,
+    tray_rx: mpsc::Receiver<TrayCommand>,
+    main_window: AnyWindowHandle,
     alert_popup: Option<AnyWindowHandle>,
     _subs: Vec<Subscription>,
 }
@@ -366,6 +370,7 @@ struct FocusNoteApp {
 impl FocusNoteApp {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         apply_theme(false, window, cx);
+        win_topmost::capture_main_window();
 
         let todo_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("眼下只盯 1~3 件… 回车钉住")
@@ -391,6 +396,7 @@ impl FocusNoteApp {
 
         let base_url = api::default_base_url();
         let sse_rx = api::spawn_sse_listener(base_url.clone());
+        let tray_rx = win_tray::spawn_tray();
 
         let mut app = Self {
             base_url,
@@ -405,6 +411,8 @@ impl FocusNoteApp {
             todo_input,
             memo_input,
             sse_rx,
+            tray_rx,
+            main_window: window.window_handle(),
             alert_popup: None,
             _subs: vec![s1, s2],
         };
@@ -421,6 +429,43 @@ impl FocusNoteApp {
                 ticks += 1;
                 let ok = this
                     .update(cx, |app, cx| {
+                        win_topmost::capture_main_window();
+
+                        let mut tray_cmds = Vec::new();
+                        while let Ok(cmd) = app.tray_rx.try_recv() {
+                            tray_cmds.push(cmd);
+                        }
+                        for cmd in tray_cmds {
+                            match cmd {
+                                TrayCommand::Show => {
+                                    win_topmost::show_main_window();
+                                }
+                                TrayCommand::ToggleHud => {
+                                    win_topmost::show_main_window();
+                                    let win = app.main_window;
+                                    let self_entity = cx.entity().clone();
+                                    let _ = win.update(cx, |_, window, cx| {
+                                        self_entity.update(cx, |app_mut, cx| {
+                                            app_mut.toggle_floating_hud(window, cx);
+                                        });
+                                    });
+                                }
+                                TrayCommand::TestAlert => {
+                                    app.trigger_test_alert(cx);
+                                }
+                                TrayCommand::Quit => {
+                                    if let Some(prev) = app.alert_popup.take() {
+                                        let _ = prev.update(cx, |_, window, _| {
+                                            window.remove_window();
+                                        });
+                                    }
+                                    win_tray::remove_tray_icon();
+                                    cx.quit();
+                                    return;
+                                }
+                            }
+                        }
+
                         let mut latest_reminder: Option<SseReminder> = None;
                         while let Ok(rem) = app.sse_rx.try_recv() {
                             latest_reminder = Some(rem);
@@ -446,6 +491,29 @@ impl FocusNoteApp {
         .detach();
 
         app
+    }
+
+    fn trigger_test_alert(&mut self, cx: &mut Context<Self>) {
+        if self.api_online {
+            let base_url = self.base_url.clone();
+            cx.spawn(async move |_, cx| {
+                let _ = cx
+                    .background_executor()
+                    .spawn(async move { api::test_channels(&base_url) })
+                    .await;
+            })
+            .detach();
+        } else {
+            win_topmost::play_alert_beep();
+            self.spawn_persistent_alert_tracked(
+                SseReminder {
+                    todo_id: None,
+                    title: "常驻提醒测试".to_string(),
+                    body: "在点击处理前不会自动消失".to_string(),
+                },
+                cx,
+            );
+        }
     }
 
     fn spawn_persistent_alert_tracked(&mut self, reminder: SseReminder, cx: &mut Context<Self>) {
@@ -675,26 +743,7 @@ impl FocusNoteApp {
                                 p.border,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
-                                if this.api_online {
-                                    let base_url = this.base_url.clone();
-                                    cx.spawn(async move |_, cx| {
-                                        let _ = cx
-                                            .background_executor()
-                                            .spawn(async move { api::test_channels(&base_url) })
-                                            .await;
-                                    })
-                                    .detach();
-                                } else {
-                                    win_topmost::play_alert_beep();
-                                    this.spawn_persistent_alert_tracked(
-                                        SseReminder {
-                                            todo_id: None,
-                                            title: "常驻提醒测试".to_string(),
-                                            body: "在点击处理前不会自动消失".to_string(),
-                                        },
-                                        cx,
-                                    );
-                                }
+                                this.trigger_test_alert(cx);
                             })),
                         )
                         .child(
@@ -743,7 +792,12 @@ impl FocusNoteApp {
                     )
                     .child(
                         flat_btn("btn-close", "✕", p.surface, p.ink, p.hot_pink, p.border)
-                            .on_click(|_, window, _| window.remove_window()),
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if win_topmost::hide_main_window() {
+                                    this.status_msg = "已隐藏到系统托盘".to_string();
+                                    cx.notify();
+                                }
+                            })),
                     ),
             )
     }
