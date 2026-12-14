@@ -152,6 +152,28 @@ pub fn bomb_todo(base_url: &str, id: i64) -> Result<(), String> {
     Ok(())
 }
 
+pub fn fetch_bomb_armed(base_url: &str) -> (bool, bool) {
+    let url = format!("{base_url}/api/settings/channels");
+    let Ok(resp) = ureq::get(&url).call() else {
+        return (false, false);
+    };
+    let Ok(val) = resp.into_json::<serde_json::Value>() else {
+        return (false, false);
+    };
+    let ch = val.get("channels").unwrap_or(&val);
+    let ding = ch
+        .get("dingtalk")
+        .and_then(|d| d.get("enabled"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let email = ch
+        .get("email")
+        .and_then(|e| e.get("enabled"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    (ding, email)
+}
+
 pub fn test_channels(base_url: &str) -> Result<(), String> {
     let url = format!("{base_url}/api/settings/channels/test");
     ureq::post(&url)

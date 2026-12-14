@@ -538,7 +538,16 @@
           </div>
 
           <div style="border:2px solid var(--ink);padding:10px;margin-bottom:12px;background:#FFF;">
-            <strong style="font-size:13px;">📧 SMTP 邮件轰炸（独立 Message-ID + 高优先级 HTML）</strong>
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;">
+              <strong style="font-size:13px;">📧 SMTP 邮件轰炸（独立 Message-ID + 高优先级 HTML）</strong>
+              <button class="btn btn-red" onclick="testSingleChannel('email')">📧 立即测试邮箱轰炸</button>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
+              <button class="btn" type="button" onclick="applyEmailPreset('smtp.qq.com', 465, true)">QQ邮箱 (465)</button>
+              <button class="btn" type="button" onclick="applyEmailPreset('smtp.163.com', 465, true)">163邮箱 (465)</button>
+              <button class="btn" type="button" onclick="applyEmailPreset('smtp.gmail.com', 465, true)">Gmail (465)</button>
+              <button class="btn" type="button" onclick="applyEmailPreset('smtp.office365.com', 587, true)">Outlook (587)</button>
+            </div>
             <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:8px;">
               <div class="field"><label>SMTP Host</label><input type="text" id="ch-email-host" placeholder="smtp.qq.com / smtp.163.com" /></div>
               <div class="field"><label>Port (465 SSL / 587 STARTTLS)</label><input type="number" id="ch-email-port" value="465" /></div>
@@ -551,22 +560,36 @@
             </div>
             <div class="checks" style="margin-bottom:0">
               <label><input type="checkbox" id="ch-email-tls" checked /> 启用 TLS/SSL</label>
-              <label>默认连发封数 <input type="number" min="1" max="5" id="ch-email-burst" value="1" style="width:56px;border:2px solid #18181B;padding:2px 6px;" /></label>
+              <label>连发封数 (1~5) <input type="number" min="1" max="5" id="ch-email-burst" value="3" style="width:56px;border:2px solid #18181B;padding:2px 6px;" /></label>
+              <label>间隔(秒) <input type="number" min="1" max="10" id="ch-email-interval" value="2" style="width:56px;border:2px solid #18181B;padding:2px 6px;" /></label>
             </div>
+            <div class="result-box" id="res-ch-email"></div>
           </div>
 
           <div style="border:2px solid var(--ink);padding:10px;margin-bottom:12px;background:#FFF;">
-            <strong style="font-size:13px;">📱 钉钉机器人强提醒（支持加签 + @手机号 + Lv.2 自动 @All）</strong>
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;">
+              <strong style="font-size:13px;">📱 钉钉机器人连发轰炸（加签 + @手机号 + 自动 @All）</strong>
+              <button class="btn btn-red" onclick="testSingleChannel('dingtalk')">📱 立即测试钉钉轰炸</button>
+            </div>
+            <div class="hint" style="margin-top:4px;">钉钉群设置 → 智能群助手 → 添加「自定义」机器人 → 安全设置勾选「加签」复制 Webhook 和 SEC 密钥即可。</div>
             <div class="field" style="margin-top:8px"><label>钉钉 Webhook URL</label><input type="url" id="ch-ding-url" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..." /></div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-              <div class="field"><label>加签 Secret (SEC...)</label><input type="password" id="ch-ding-secret" placeholder="可选 SEC..." /></div>
+              <div class="field"><label>加签 Secret (SEC...)</label><input type="password" id="ch-ding-secret" placeholder="SEC..." /></div>
               <div class="field"><label>@手机号（逗号分隔）</label><input type="text" id="ch-ding-mobiles" placeholder="13800138000" /></div>
             </div>
-            <label style="font-size:12px;font-weight:800;display:inline-flex;align-items:center;gap:6px;"><input type="checkbox" id="ch-ding-atall" /> 每次均 @所有人 (atAll)</label>
+            <div class="checks" style="margin-bottom:0">
+              <label><input type="checkbox" id="ch-ding-atall" /> 每次均 @所有人 (atAll)</label>
+              <label>连发条数 (1~5) <input type="number" min="1" max="5" id="ch-ding-burst" value="3" style="width:56px;border:2px solid #18181B;padding:2px 6px;" /></label>
+              <label>间隔(秒) <input type="number" min="1" max="10" id="ch-ding-interval" value="2" style="width:56px;border:2px solid #18181B;padding:2px 6px;" /></label>
+            </div>
+            <div class="result-box" id="res-ch-dingtalk"></div>
           </div>
 
           <div style="border:2px solid var(--ink);padding:10px;margin-bottom:12px;background:#FFF;">
-            <strong style="font-size:13px;">💬 微信提醒（个人微信推送 + 企业微信群 @人）</strong>
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;">
+              <strong style="font-size:13px;">💬 微信提醒（个人微信推送 + 企业微信群 @人）</strong>
+              <button class="btn btn-cyan" onclick="testSingleChannel('wechat')">💬 立即测试个人微信</button>
+            </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
               <div class="field">
                 <label>个人微信通道 Provider</label>
@@ -583,6 +606,7 @@
               <div class="field"><label>企业微信 Webhook URL</label><input type="url" id="ch-wecom-url" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." /></div>
               <div class="field"><label>企业微信 @手机号</label><input type="text" id="ch-wecom-mobiles" placeholder="13800138000" /></div>
             </div>
+            <div class="result-box" id="res-ch-wechat"></div>
           </div>
 
           <details class="advanced">
@@ -933,7 +957,7 @@
       document.getElementById('ch-esc-en').checked = escCfg.enabled !== false;
       document.getElementById('ch-esc-accel').checked = !!escCfg.accelerateOnIgnore;
       document.getElementById('ch-esc-start').value = escCfg.emailBombStartLevel || 1;
-      document.getElementById('ch-esc-burst').value = escCfg.emailBombBurst || 1;
+      document.getElementById('ch-esc-burst').value = escCfg.emailBombBurst || 3;
       document.getElementById('ch-esc-qs').value = escCfg.quietStart || '';
       document.getElementById('ch-esc-qe').value = escCfg.quietEnd || '';
 
@@ -945,13 +969,16 @@
       document.getElementById('ch-email-from').value = email.from || '';
       document.getElementById('ch-email-to').value = email.to || '';
       document.getElementById('ch-email-tls').checked = email.useTls !== false;
-      document.getElementById('ch-email-burst').value = email.bombBurst || 1;
+      document.getElementById('ch-email-burst').value = email.bombBurst || 3;
+      document.getElementById('ch-email-interval').value = email.bombIntervalSec || 2;
 
       document.getElementById('ch-ding-en').checked = !!ding.enabled;
       document.getElementById('ch-ding-url').value = ding.webhookUrl || '';
       document.getElementById('ch-ding-secret').value = ding.secret || '';
       document.getElementById('ch-ding-mobiles').value = ding.atMobiles || '';
       document.getElementById('ch-ding-atall').checked = !!ding.atAll;
+      document.getElementById('ch-ding-burst').value = ding.bombBurst || 3;
+      document.getElementById('ch-ding-interval').value = ding.bombIntervalSec || 2;
 
       document.getElementById('ch-wechat-en').checked = !!wechat.enabled;
       document.getElementById('ch-wechat-provider').value = wechat.provider || 'serverchan';
@@ -991,6 +1018,8 @@
           secret: document.getElementById('ch-ding-secret').value.trim(),
           atMobiles: document.getElementById('ch-ding-mobiles').value.trim(),
           atAll: document.getElementById('ch-ding-atall').checked,
+          bombBurst: parseInt(document.getElementById('ch-ding-burst').value, 10) || 3,
+          bombIntervalSec: parseInt(document.getElementById('ch-ding-interval').value, 10) || 2,
         },
         wechat: {
           enabled: document.getElementById('ch-wechat-en').checked,
@@ -1007,12 +1036,13 @@
           from: document.getElementById('ch-email-from').value.trim(),
           to: document.getElementById('ch-email-to').value.trim(),
           useTls: document.getElementById('ch-email-tls').checked,
-          bombBurst: parseInt(document.getElementById('ch-email-burst').value, 10) || 1,
+          bombBurst: parseInt(document.getElementById('ch-email-burst').value, 10) || 3,
+          bombIntervalSec: parseInt(document.getElementById('ch-email-interval').value, 10) || 2,
         },
         escalation: {
           enabled: document.getElementById('ch-esc-en').checked,
           emailBombStartLevel: parseInt(document.getElementById('ch-esc-start').value, 10) || 1,
-          emailBombBurst: parseInt(document.getElementById('ch-esc-burst').value, 10) || 1,
+          emailBombBurst: parseInt(document.getElementById('ch-esc-burst').value, 10) || 3,
           accelerateOnIgnore: document.getElementById('ch-esc-accel').checked,
           quietStart: document.getElementById('ch-esc-qs').value.trim(),
           quietEnd: document.getElementById('ch-esc-qe').value.trim(),
@@ -1021,6 +1051,31 @@
       };
       await api('/api/settings/channels', { method: 'PUT', body: JSON.stringify(payload) });
       showToast('ADHD 推送与轰炸通道已保存');
+    }
+
+    function applyEmailPreset(host, port, useTls) {
+      document.getElementById('ch-email-en').checked = true;
+      document.getElementById('ch-email-host').value = host;
+      document.getElementById('ch-email-port').value = port;
+      document.getElementById('ch-email-tls').checked = !!useTls;
+      showToast(`已填充 ${host}:${port}，填好账号授权码后点击「立即测试邮箱轰炸」`);
+    }
+
+    async function testSingleChannel(channel) {
+      const boxId = 'ch-' + channel;
+      try {
+        await saveChannels();
+        showResultBox(boxId, true, '⏳ 正在执行定向轰炸测试（若连发多条需几秒）...');
+        const res = await api(`/api/admin/channels/${channel}/test`, { method: 'POST', body: '{}' });
+        if (res.ok) {
+          showResultBox(boxId, true, `✅ 发送成功：${esc(res.detail || 'OK')}`);
+        } else {
+          showResultBox(boxId, false, `❌ 发送失败：${esc(res.detail || '未知错误')}`);
+        }
+        await loadPushLogs();
+      } catch (err) {
+        showResultBox(boxId, false, `❌ 测试报错：${esc(err.message)}`);
+      }
     }
 
     async function testChannels(forceBomb = false) {

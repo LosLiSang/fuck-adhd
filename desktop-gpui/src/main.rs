@@ -348,11 +348,27 @@ impl Render for PersistentAlertPopup {
     }
 }
 
+fn open_admin_page(base_url: &str) {
+    let url = format!("{base_url}/admin");
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn();
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+    }
+}
+
 struct FocusNoteApp {
     base_url: String,
     todos: Vec<Todo>,
     memos: Vec<Memo>,
     api_online: bool,
+    dingtalk_armed: bool,
+    email_armed: bool,
     status_msg: String,
     dark_mode: bool,
     pinned_top: bool,
@@ -404,6 +420,8 @@ impl FocusNoteApp {
             todos: Vec::new(),
             memos: Vec::new(),
             api_online: false,
+            dingtalk_armed: false,
+            email_armed: false,
             status_msg: "连接后端中…".to_string(),
             dark_mode: false,
             pinned_top: false,
@@ -457,6 +475,9 @@ impl FocusNoteApp {
                                 }
                                 TrayCommand::TestAlert => {
                                     app.trigger_test_alert(cx);
+                                }
+                                TrayCommand::OpenAdmin => {
+                                    open_admin_page(&app.base_url);
                                 }
                                 TrayCommand::Quit => {
                                     if let Some(prev) = app.alert_popup.take() {
@@ -595,15 +616,18 @@ impl FocusNoteApp {
                 .spawn(async move {
                     let todos = api::fetch_todos(&base_url)?;
                     let memos = api::fetch_memos(&base_url)?;
-                    Ok::<_, String>((todos, memos))
+                    let (ding, email) = api::fetch_bomb_armed(&base_url);
+                    Ok::<_, String>((todos, memos, ding, email))
                 })
                 .await;
 
             let _ = this.update(cx, |app, cx| {
                 match result {
-                    Ok((todos, memos)) => {
+                    Ok((todos, memos, ding, email)) => {
                         app.todos = todos;
                         app.memos = memos;
+                        app.dingtalk_armed = ding;
+                        app.email_armed = email;
                         app.api_online = true;
                         if app.status_msg == "连接后端中…" || app.status_msg.starts_with("离线") {
                             app.status_msg = "已同步".to_string();
@@ -750,7 +774,31 @@ impl FocusNoteApp {
                         })),
                     )
                     .when(!self.floating_hud, |d| {
+                        let any_armed = self.dingtalk_armed || self.email_armed;
+                        let bomb_label = if self.dingtalk_armed && self.email_armed {
+                            "🔥 钉+邮已开"
+                        } else if self.dingtalk_armed {
+                            "🔥 钉钉已开"
+                        } else if self.email_armed {
+                            "🔥 邮箱已开"
+                        } else {
+                            "🔥 配钉钉/邮箱"
+                        };
                         d.child(
+                            flat_btn(
+                                "btn-bomb-cfg",
+                                bomb_label,
+                                if any_armed { p.acid_lime } else { p.tangerine },
+                                rgb(0x161614).into(),
+                                p.electric_cyan,
+                                p.border,
+                            )
+                            .font_weight(FontWeight::BOLD)
+                            .on_click(cx.listener(|this, _, _, _| {
+                                open_admin_page(&this.base_url);
+                            })),
+                        )
+                        .child(
                             flat_btn(
                                 "btn-pin",
                                 if self.pinned_top { "📌 已顶" } else { "📌 置顶" },

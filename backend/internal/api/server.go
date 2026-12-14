@@ -85,6 +85,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/settings/channels", s.withAuth(s.handleGetChannels))
 	s.mux.HandleFunc("PUT /api/settings/channels", s.withAuth(s.handleSaveChannels))
 	s.mux.HandleFunc("POST /api/settings/channels/test", s.withAuth(s.handleTestChannels))
+	s.mux.HandleFunc("POST /api/admin/channels/{channel}/test", s.withAuth(s.handleAdminTestSingleChannel))
 	s.mux.HandleFunc("GET /api/push-logs", s.withAuth(s.handleListPushLogs))
 
 	s.mux.HandleFunc("GET /api/settings/syndication", s.withAuth(s.handleGetSyndication))
@@ -663,6 +664,36 @@ func (s *Server) handleTestChannels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"results": results,
+	})
+}
+
+func (s *Server) handleAdminTestSingleChannel(w http.ResponseWriter, r *http.Request) {
+	channel := strings.ToLower(strings.TrimSpace(r.PathValue("channel")))
+	var body struct {
+		Channels *store.ChannelsConfig `json:"channels"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	var (
+		cfg store.ChannelsConfig
+		err error
+	)
+	if body.Channels != nil {
+		cfg, err = s.store.SaveChannelsConfig(*body.Channels)
+	} else {
+		cfg, err = s.store.GetChannelsConfig()
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	res := notify.TestSingleChannel(r.Context(), s.store, cfg, channel, s.cfg.AppURL)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      res.Ok,
+		"channel": res.Channel,
+		"detail":  res.Detail,
 	})
 }
 

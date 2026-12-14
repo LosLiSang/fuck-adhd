@@ -291,33 +291,7 @@ func Dispatch(ctx context.Context, p Params) []ChannelResult {
 		tasks = append(tasks, task{
 			name: "dingtalk",
 			fn: func(ctx context.Context) (string, error) {
-				u := strings.TrimSpace(cfg.Dingtalk.WebhookURL)
-				if u == "" {
-					return "", fmt.Errorf("dingtalk webhookUrl is empty")
-				}
-				signedURL := signDingTalkWebhook(u, cfg.Dingtalk.Secret, nowTime)
-				atMobiles := parseList(cfg.Dingtalk.AtMobiles)
-				isAtAll := cfg.Dingtalk.AtAll || (cfg.Escalation.Enabled && level >= 2)
-				content := p.Title + "\n" + p.Body
-				if len(atMobiles) > 0 {
-					mentions := make([]string, len(atMobiles))
-					for i, m := range atMobiles {
-						mentions[i] = "@" + m
-					}
-					content += "\n" + strings.Join(mentions, " ")
-				}
-				payloadMap := map[string]any{
-					"msgtype": "text",
-					"text":    map[string]string{"content": content},
-					"at": map[string]any{
-						"atMobiles": atMobiles,
-						"isAtAll":   isAtAll,
-					},
-				}
-				b, _ := json.Marshal(payloadMap)
-				return postReq(ctx, signedURL, map[string]string{
-					"Content-Type": "application/json; charset=utf-8",
-				}, b)
+				return sendDingTalkBomb(ctx, cfg.Dingtalk, cfg.Escalation, p.Title, p.Body, level, p.ForceBomb)
 			},
 		})
 	}
@@ -417,6 +391,172 @@ func Dispatch(ctx context.Context, p Params) []ChannelResult {
 	}
 
 	return results
+}
+
+var dingtalkBurstDelay = 2 * time.Second
+
+func sendDingTalkBomb(ctx context.Context, cfg store.DingtalkConfig, escalation store.EscalationConfig, title, body string, level int, forceBomb bool) (string, error) {
+	u := strings.TrimSpace(cfg.WebhookURL)
+	if u == "" {
+		return "", fmt.Errorf("dingtalk webhookUrl is empty")
+	}
+
+	burst := 1
+	if forceBomb || level >= 2 {
+		burst = cfg.BombBurst
+		if burst <= 0 {
+			burst = 3
+		}
+		if burst > 5 {
+			burst = 5
+		}
+	}
+
+	delay := dingtalkBurstDelay
+	if delay > 0 && cfg.BombIntervalSec > 0 {
+		sec := cfg.BombIntervalSec
+		if sec > 10 {
+			sec = 10
+		}
+		delay = time.Duration(sec) * time.Second
+	}
+
+	atMobiles := parseList(cfg.AtMobiles)
+	isAtAll := cfg.AtAll || (escalation.Enabled && level >= 2)
+	atSuffix := ""
+	if len(atMobiles) > 0 {
+		mentions := make([]string, len(atMobiles))
+		for i, m := range atMobiles {
+			mentions[i] = "@" + m
+		}
+		atSuffix = "\n" + strings.Join(mentions, " ")
+	}
+
+	for i := 0; i < burst; i++ {
+		if i > 0 && delay > 0 {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(delay):
+			}
+		}
+
+		content := title + "\n" + body
+		if burst > 1 {
+			switch i {
+			case 0:
+				content = fmt.Sprintf("🔥 [钉钉轰炸 1/%d] %s\n%s", burst, title, body)
+			case 1:
+				content = fmt.Sprintf("🚨 [钉钉轰炸 2/%d · 别滑走] %s\n还在分心吗？立刻切回来先做 60 秒！", burst, title)
+			default:
+				content = fmt.Sprintf("💣 [钉钉轰炸 %d/%d · 立即行动] %s\n做完点「完成」或主动延后才会停火！", i+1, burst, title)
+			}
+		}
+		content += atSuffix
+
+		signedURL := signDingTalkWebhook(u, cfg.Secret, time.Now())
+		payloadMap := map[string]any{
+			"msgtype": "text",
+			"text":    map[string]string{"content": content},
+			"at": map[string]any{
+				"atMobiles": atMobiles,
+				"isAtAll":   isAtAll,
+			},
+		}
+		b, _ := json.Marshal(payloadMap)
+		respDetail, err := postReq(ctx, signedURL, map[string]string{
+			"Content-Type": "application/json; charset=utf-8",
+		}, b)
+		if err != nil {
+			return "", fmt.Errorf("dingtalk %d/%d: %w", i+1, burst, err)
+		}
+
+		// Parse DingTalk JSON errcode even when HTTP status is 200
+		if idx := strings.Index(respDetail, "{"); idx >= 0 {
+			var dtResp struct {
+				ErrCode int    `json:"errcode"`
+				ErrMsg  string `json:"errmsg"`
+			}
+			if jsonErr := json.Unmarshal([]byte(respDetail[idx:]), &dtResp); jsonErr == nil && dtResp.ErrCode != 0 {
+				return "", fmt.Errorf("dingtalk errcode %d: %s", dtResp.ErrCode, dtResp.ErrMsg)
+			}
+		}
+	}
+
+	return fmt.Sprintf("sent %d dingtalk msg(s)", burst), nil
+}
+
+// TestSingleChannel tests a single notification channel directly in Lv.3 bomb mode.
+func TestSingleChannel(ctx context.Context, st *store.Store, cfg store.ChannelsConfig, channel, appURL string) ChannelResult {
+	ch := strings.ToLower(strings.TrimSpace(channel))
+	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	title := "🚨🔥 [单通道轰炸测试] 立刻动起来，只做前 60 秒！"
+	body := "这是一次定向通道轰炸测试，验证连发与提醒送达效果。"
+	var (
+		detail string
+		err    error
+	)
+
+	switch ch {
+	case "dingtalk":
+		if !cfg.Dingtalk.Enabled {
+			err = fmt.Errorf("请先勾选启用钉钉机器人")
+		} else {
+			detail, err = sendDingTalkBomb(callCtx, cfg.Dingtalk, cfg.Escalation, title, body, 3, true)
+		}
+	case "email":
+		if !cfg.Email.Enabled {
+			err = fmt.Errorf("请先勾选启用邮箱轰炸")
+		} else {
+			burst := cfg.Email.BombBurst
+			if cfg.Escalation.EmailBombBurst > burst {
+				burst = cfg.Escalation.EmailBombBurst
+			}
+			if burst <= 0 {
+				burst = 3
+			}
+			detail, err = SendEmailBomb(callCtx, cfg.Email, title, body, appURL, 3, 3, burst)
+		}
+	case "wechat":
+		if !cfg.Wechat.Enabled {
+			err = fmt.Errorf("请先勾选启用个人微信")
+		} else {
+			detail, err = sendPersonalWechat(callCtx, cfg.Wechat, title, body, appURL, 3)
+		}
+	case "wecom":
+		u := strings.TrimSpace(cfg.Wecom.WebhookURL)
+		if !cfg.Wecom.Enabled || u == "" {
+			err = fmt.Errorf("请先启用企业微信并填写 Webhook URL")
+		} else {
+			mentioned := parseList(cfg.Wecom.MentionedMobiles)
+			if len(mentioned) == 0 {
+				mentioned = []string{"@all"}
+			}
+			b, _ := json.Marshal(map[string]any{
+				"msgtype": "text",
+				"text": map[string]any{
+					"content":               title + "\n" + body,
+					"mentioned_mobile_list": mentioned,
+				},
+			})
+			detail, err = postReq(callCtx, u, map[string]string{
+				"Content-Type": "application/json; charset=utf-8",
+			}, b)
+		}
+	default:
+		err = fmt.Errorf("unsupported channel: %s", ch)
+	}
+
+	ok := err == nil
+	if err != nil {
+		detail = err.Error()
+	}
+	if st != nil {
+		_, _ = st.AddPushLog(nil, ch, ok, detail)
+	}
+	return ChannelResult{Channel: ch, Ok: ok, Detail: detail}
 }
 
 func sendPersonalWechat(ctx context.Context, cfg store.WechatConfig, title, body, appURL string, level int) (string, error) {

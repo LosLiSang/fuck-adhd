@@ -193,12 +193,21 @@ func SendEmailBomb(ctx context.Context, cfg store.EmailConfig, title, body, appU
 		burst = 5
 	}
 
+	delay := emailBurstDelay
+	if delay > 0 && cfg.BombIntervalSec > 0 {
+		sec := cfg.BombIntervalSec
+		if sec > 10 {
+			sec = 10
+		}
+		delay = time.Duration(sec) * time.Second
+	}
+
 	for i := 0; i < burst; i++ {
-		if i > 0 && emailBurstDelay > 0 {
+		if i > 0 && delay > 0 {
 			select {
 			case <-ctx.Done():
 				return "", ctx.Err()
-			case <-time.After(emailBurstDelay):
+			case <-time.After(delay):
 			}
 		}
 

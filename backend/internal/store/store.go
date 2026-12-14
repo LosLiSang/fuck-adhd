@@ -88,11 +88,13 @@ type WecomConfig struct {
 }
 
 type DingtalkConfig struct {
-	Enabled    bool   `json:"enabled"`
-	WebhookURL string `json:"webhookUrl"`
-	Secret     string `json:"secret"`
-	AtMobiles  string `json:"atMobiles"`
-	AtAll      bool   `json:"atAll"`
+	Enabled         bool   `json:"enabled"`
+	WebhookURL      string `json:"webhookUrl"`
+	Secret          string `json:"secret"`
+	AtMobiles       string `json:"atMobiles"`
+	AtAll           bool   `json:"atAll"`
+	BombBurst       int    `json:"bombBurst"`
+	BombIntervalSec int    `json:"bombIntervalSec"`
 }
 
 type WechatConfig struct {
@@ -104,15 +106,16 @@ type WechatConfig struct {
 }
 
 type EmailConfig struct {
-	Enabled   bool   `json:"enabled"`
-	SMTPHost  string `json:"smtpHost"`
-	SMTPPort  int    `json:"smtpPort"`
-	Username  string `json:"username"`
-	Password  string `json:"password"`
-	From      string `json:"from"`
-	To        string `json:"to"`
-	UseTLS    bool   `json:"useTls"`
-	BombBurst int    `json:"bombBurst"`
+	Enabled         bool   `json:"enabled"`
+	SMTPHost        string `json:"smtpHost"`
+	SMTPPort        int    `json:"smtpPort"`
+	Username        string `json:"username"`
+	Password        string `json:"password"`
+	From            string `json:"from"`
+	To              string `json:"to"`
+	UseTLS          bool   `json:"useTls"`
+	BombBurst       int    `json:"bombBurst"`
+	BombIntervalSec int    `json:"bombIntervalSec"`
 }
 
 type EscalationConfig struct {
@@ -138,12 +141,13 @@ type ChannelsConfig struct {
 
 func DefaultChannelsConfig() ChannelsConfig {
 	return ChannelsConfig{
-		Wechat: WechatConfig{Provider: "serverchan"},
-		Email:  EmailConfig{SMTPPort: 465, UseTLS: true, BombBurst: 1},
+		Dingtalk: DingtalkConfig{BombBurst: 3, BombIntervalSec: 2},
+		Wechat:   WechatConfig{Provider: "serverchan"},
+		Email:    EmailConfig{SMTPPort: 465, UseTLS: true, BombBurst: 3, BombIntervalSec: 2},
 		Escalation: EscalationConfig{
 			Enabled:             true,
 			EmailBombStartLevel: 1,
-			EmailBombBurst:      1,
+			EmailBombBurst:      3,
 		},
 	}
 }
@@ -820,11 +824,20 @@ func (s *Store) GetChannelsConfig() (ChannelsConfig, error) {
 		return cfg, err
 	}
 	_ = json.Unmarshal([]byte(raw), &cfg)
+	if cfg.Dingtalk.BombBurst <= 0 {
+		cfg.Dingtalk.BombBurst = 3
+	}
+	if cfg.Dingtalk.BombIntervalSec <= 0 {
+		cfg.Dingtalk.BombIntervalSec = 2
+	}
 	if cfg.Email.SMTPPort <= 0 {
 		cfg.Email.SMTPPort = 465
 	}
 	if cfg.Email.BombBurst <= 0 {
-		cfg.Email.BombBurst = 1
+		cfg.Email.BombBurst = 3
+	}
+	if cfg.Email.BombIntervalSec <= 0 {
+		cfg.Email.BombIntervalSec = 2
 	}
 	if cfg.Wechat.Provider == "" {
 		cfg.Wechat.Provider = "serverchan"
@@ -833,7 +846,7 @@ func (s *Store) GetChannelsConfig() (ChannelsConfig, error) {
 		cfg.Escalation.EmailBombStartLevel = 1
 	}
 	if cfg.Escalation.EmailBombBurst <= 0 {
-		cfg.Escalation.EmailBombBurst = 1
+		cfg.Escalation.EmailBombBurst = 3
 	}
 	return cfg, nil
 }

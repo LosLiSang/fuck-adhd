@@ -3,6 +3,7 @@ pub enum TrayCommand {
     Show,
     ToggleHud,
     TestAlert,
+    OpenAdmin,
     Quit,
 }
 
@@ -49,6 +50,7 @@ mod imp {
     const CMD_TOGGLE_HUD: usize = 1002;
     const CMD_TEST_ALERT: usize = 1003;
     const CMD_QUIT: usize = 1004;
+    const CMD_OPEN_ADMIN: usize = 1005;
 
     const TRAY_UID: u32 = 1;
     const TRAY_ICON_PNG: &[u8] = include_bytes!("../assets/icon-32.png");
@@ -224,11 +226,13 @@ mod imp {
             }
             let w_show = to_wide("打开 fuck-adhd");
             let w_hud = to_wide("切换悬浮 TODO (Ctrl+Alt+Space)");
+            let w_admin = to_wide("🔥 轰炸设置 (钉钉/邮箱)");
             let w_test = to_wide("发送测试常驻通知");
             let w_quit = to_wide("退出 fuck-adhd");
 
             AppendMenuW(hmenu, MF_STRING, CMD_SHOW, w_show.as_ptr());
             AppendMenuW(hmenu, MF_STRING, CMD_TOGGLE_HUD, w_hud.as_ptr());
+            AppendMenuW(hmenu, MF_STRING, CMD_OPEN_ADMIN, w_admin.as_ptr());
             AppendMenuW(hmenu, MF_STRING, CMD_TEST_ALERT, w_test.as_ptr());
             AppendMenuW(hmenu, MF_SEPARATOR, 0, core::ptr::null());
             AppendMenuW(hmenu, MF_STRING, CMD_QUIT, w_quit.as_ptr());
@@ -248,6 +252,7 @@ mod imp {
             match chosen as usize {
                 CMD_SHOW => send_cmd(TrayCommand::Show),
                 CMD_TOGGLE_HUD => send_cmd(TrayCommand::ToggleHud),
+                CMD_OPEN_ADMIN => send_cmd(TrayCommand::OpenAdmin),
                 CMD_TEST_ALERT => send_cmd(TrayCommand::TestAlert),
                 CMD_QUIT => send_cmd(TrayCommand::Quit),
                 _ => {}

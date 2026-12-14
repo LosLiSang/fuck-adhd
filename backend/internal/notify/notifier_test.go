@@ -15,23 +15,35 @@ import (
 )
 
 func TestDingTalkSignAndAtMobiles(t *testing.T) {
-	var seenURL string
-	var seenBody string
+	origDelay := dingtalkBurstDelay
+	dingtalkBurstDelay = 0
+	defer func() { dingtalkBurstDelay = origDelay }()
+
+	var mu sync.Mutex
+	var seenURLs []string
+	var seenBodies []string
+	errcode := 0
+	errmsg := "ok"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seenURL = r.URL.String()
 		raw, _ := io.ReadAll(r.Body)
-		seenBody = string(raw)
-		_, _ = w.Write([]byte(`{"errcode":0,"errmsg":"ok"}`))
+		mu.Lock()
+		seenURLs = append(seenURLs, r.URL.String())
+		seenBodies = append(seenBodies, string(raw))
+		ec, em := errcode, errmsg
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"errcode": ec, "errmsg": em})
 	}))
 	defer srv.Close()
 
 	cfg := store.DefaultChannelsConfig()
 	cfg.Dingtalk = store.DingtalkConfig{
-		Enabled:    true,
-		WebhookURL: srv.URL + "/robot/send?access_token=abc",
-		Secret:     "SEC_test_secret",
-		AtMobiles:  "13800138000, 13900139000",
-		AtAll:      false,
+		Enabled:         true,
+		WebhookURL:      srv.URL + "/robot/send?access_token=abc",
+		Secret:          "SEC_test_secret",
+		AtMobiles:       "13800138000, 13900139000",
+		AtAll:           false,
+		BombBurst:       3,
+		BombIntervalSec: 1,
 	}
 
 	results := Dispatch(context.Background(), Params{
@@ -50,8 +62,13 @@ func TestDingTalkSignAndAtMobiles(t *testing.T) {
 	if dtRes == nil || !dtRes.Ok {
 		t.Fatalf("dingtalk dispatch failed: %+v", results)
 	}
-	if !strings.Contains(seenURL, "timestamp=") || !strings.Contains(seenURL, "sign=") {
-		t.Fatalf("missing dingtalk signature query params: %s", seenURL)
+	if len(seenBodies) != 3 {
+		t.Fatalf("expected 3 dingtalk burst messages at Lv.2, got %d", len(seenBodies))
+	}
+	for i := range seenURLs {
+		if !strings.Contains(seenURLs[i], "timestamp=") || !strings.Contains(seenURLs[i], "sign=") {
+			t.Fatalf("missing dingtalk signature query params on burst %d: %s", i, seenURLs[i])
+		}
 	}
 	var payload struct {
 		MsgType string `json:"msgtype"`
@@ -63,11 +80,24 @@ func TestDingTalkSignAndAtMobiles(t *testing.T) {
 			IsAtAll   bool     `json:"isAtAll"`
 		} `json:"at"`
 	}
-	if err := json.Unmarshal([]byte(seenBody), &payload); err != nil {
+	if err := json.Unmarshal([]byte(seenBodies[0]), &payload); err != nil {
 		t.Fatalf("unmarshal dingtalk body: %v", err)
 	}
 	if payload.MsgType != "text" || len(payload.At.AtMobiles) != 2 || !payload.At.IsAtAll {
 		t.Fatalf("unexpected dingtalk payload: %+v", payload)
+	}
+	if !strings.Contains(seenBodies[0], "1/3") || !strings.Contains(seenBodies[2], "3/3") {
+		t.Fatalf("expected burst numbering 1/3 and 3/3, got %v", seenBodies)
+	}
+
+	// Verify DingTalk non-zero errcode on HTTP 200 fails explicitly
+	mu.Lock()
+	errcode = 310000
+	errmsg = "sign not match"
+	mu.Unlock()
+	failRes := TestSingleChannel(context.Background(), nil, cfg, "dingtalk", "")
+	if failRes.Ok || !strings.Contains(failRes.Detail, "310000") {
+		t.Fatalf("expected dingtalk errcode 310000 failure, got %+v", failRes)
 	}
 }
 
