@@ -535,6 +535,13 @@ func (s *Server) handleRemindNow(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid todo id"})
 		return
 	}
+	var body struct {
+		ForceBomb bool `json:"forceBomb"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
 	todo, err := s.store.GetTodo(id)
 	if err != nil {
 		status := http.StatusInternalServerError
@@ -549,11 +556,24 @@ func (s *Server) handleRemindNow(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	title := "提醒：" + todo.Title
+	msgBody := "手动戳一下提醒 · 点开处理或延后"
+	remindCount := todo.RemindCount
+	if remindCount < 1 {
+		remindCount = 1
+	}
+	if body.ForceBomb {
+		title = "🚨🔥 [手动立即轰炸] " + todo.Title
+		msgBody = "已手动触发 Lv.3 痛感轰炸：别拖了，先做 60 秒！"
+		remindCount = 3
+	}
 	idCopy := todo.ID
 	results := notify.Dispatch(r.Context(), notify.Params{
-		Title:          "提醒：" + todo.Title,
-		Body:           "手动戳一下提醒 · 点开处理或延后",
+		Title:          title,
+		Body:           msgBody,
 		TodoID:         &idCopy,
+		RemindCount:    remindCount,
+		ForceBomb:      body.ForceBomb,
 		ChannelsConfig: cfg,
 		Hub:            s.hub,
 		Store:          s.store,

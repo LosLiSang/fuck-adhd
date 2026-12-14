@@ -358,6 +358,7 @@ struct FocusNoteApp {
     pinned_top: bool,
     floating_hud: bool,
     selected_interval: i64,
+    sprint: Option<(i64, String, i64)>,
     todo_input: Entity<InputState>,
     memo_input: Entity<TextareaState>,
     sse_rx: mpsc::Receiver<SseReminder>,
@@ -408,6 +409,7 @@ impl FocusNoteApp {
             pinned_top: false,
             floating_hud: false,
             selected_interval: 15,
+            sprint: None,
             todo_input,
             memo_input,
             sse_rx,
@@ -477,6 +479,15 @@ impl FocusNoteApp {
                             win_topmost::play_alert_beep();
                             app.spawn_persistent_alert_tracked(rem, cx);
                             app.refresh_all(cx);
+                        }
+
+                        if let Some((_, _, end_ms)) = app.sprint
+                            && now_ms() >= end_ms
+                        {
+                            app.sprint = None;
+                            win_topmost::play_alert_beep();
+                            app.status_msg = "🎉 前 60 秒已突破！继续顺势干完".to_string();
+                            cx.notify();
                         }
 
                         if ticks.is_multiple_of(20) {
@@ -741,19 +752,6 @@ impl FocusNoteApp {
                     .when(!self.floating_hud, |d| {
                         d.child(
                             flat_btn(
-                                "btn-test-alert",
-                                "🔔 测常驻",
-                                p.surface,
-                                p.ink,
-                                p.tangerine,
-                                p.border,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.trigger_test_alert(cx);
-                            })),
-                        )
-                        .child(
-                            flat_btn(
                                 "btn-pin",
                                 if self.pinned_top { "📌 已顶" } else { "📌 置顶" },
                                 if self.pinned_top { p.acid_lime } else { p.surface },
@@ -808,6 +806,87 @@ impl FocusNoteApp {
             )
     }
 
+    fn start_sprint(&mut self, id: i64, title: String, cx: &mut Context<Self>) {
+        self.sprint = Some((id, title, now_ms() + 60_000));
+        self.status_msg = "🚀 先干 60 秒已启动".to_string();
+        cx.notify();
+    }
+
+    fn render_sprint_bar(&self, p: Palette, now: i64, cx: &mut Context<Self>) -> Option<Div> {
+        let (todo_id, title, end_ms) = self.sprint.as_ref()?;
+        let todo_id = *todo_id;
+        let remain_sec = ((*end_ms - now + 999) / 1000).max(0);
+        Some(
+            div()
+                .h_flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .bg(p.acid_lime)
+                .text_color(rgb(0x161614))
+                .border_2()
+                .border_color(p.border)
+                .px_2p5()
+                .py_1p5()
+                .child(
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .gap_1p5()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .bg(rgb(0x161614))
+                                .text_color(p.acid_lime)
+                                .font_family(MONO_FONT)
+                                .px_1p5()
+                                .py_0p5()
+                                .text_xs()
+                                .font_weight(FontWeight::BLACK)
+                                .child(format!("00:{remain_sec:02}")),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::BOLD)
+                                .truncate()
+                                .child(format!("🚀 {title}")),
+                        ),
+                )
+                .child(
+                    div()
+                        .h_flex()
+                        .gap_1()
+                        .flex_shrink_0()
+                        .child(
+                            flat_btn(
+                                "sprint-done",
+                                "✓ 搞定",
+                                p.surface,
+                                p.ink,
+                                p.electric_cyan,
+                                p.border,
+                            )
+                            .font_weight(FontWeight::BOLD)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.sprint = None;
+                                this.run_action(cx, "已完成", move |base| {
+                                    api::complete_todo(&base, todo_id)
+                                });
+                            })),
+                        )
+                        .child(
+                            flat_btn("sprint-stop", "✕", p.surface, p.muted, p.hot_pink, p.border)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.sprint = None;
+                                    cx.notify();
+                                })),
+                        ),
+                ),
+        )
+    }
+
     fn render_floating_hud(&self, p: Palette, now: i64, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .v_flex()
@@ -815,6 +894,7 @@ impl FocusNoteApp {
             .min_h_0()
             .p_2p5()
             .gap_2()
+            .when_some(self.render_sprint_bar(p, now, cx), |this, bar| this.child(bar))
             .child(
                 div()
                     .v_flex()
@@ -897,6 +977,23 @@ impl FocusNoteApp {
                                     .flex_shrink_0()
                                     .child(
                                         flat_btn(
+                                            ("hud-60s", id as u64),
+                                            "▶60s",
+                                            p.electric_cyan,
+                                            rgb(0x161614).into(),
+                                            p.acid_lime,
+                                            p.border,
+                                        )
+                                        .font_weight(FontWeight::BOLD)
+                                        .on_click(cx.listener({
+                                            let sprint_title = t.title.clone();
+                                            move |this, _, _, cx| {
+                                                this.start_sprint(id, sprint_title.clone(), cx);
+                                            }
+                                        })),
+                                    )
+                                    .child(
+                                        flat_btn(
                                             ("hud-done", id as u64),
                                             "✓",
                                             p.acid_lime,
@@ -965,6 +1062,7 @@ impl FocusNoteApp {
             .min_h_0()
             .p_3()
             .gap_3()
+            .when_some(self.render_sprint_bar(p, now, cx), |this, bar| this.child(bar))
             .when_some(overdue_todo, |this, due| {
                 let due_id = due.id;
                 this.child(
@@ -1052,7 +1150,7 @@ impl FocusNoteApp {
                     .min_h_0()
                     .gap_3p5()
                     .overflow_y_scrollbar()
-                    // Section 01 / NOW — TODOs
+                    // Section TODOs
                     .child(
                         div()
                             .v_flex()
@@ -1072,26 +1170,9 @@ impl FocusNoteApp {
                                     .border_color(p.border)
                                     .child(
                                         div()
-                                            .h_flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(
-                                                div()
-                                                    .font_family(MONO_FONT)
-                                                    .bg(p.ink)
-                                                    .text_color(p.on_ink)
-                                                    .px_1p5()
-                                                    .py_0p5()
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::BOLD)
-                                                    .child("01 / NOW"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_base()
-                                                    .font_weight(FontWeight::BOLD)
-                                                    .child("眼前的事"),
-                                            ),
+                                            .text_base()
+                                            .font_weight(FontWeight::BOLD)
+                                            .child("眼前的事"),
                                     )
                                     .child(
                                         div()
@@ -1263,6 +1344,23 @@ impl FocusNoteApp {
                                                             )
                                                             .child(
                                                                 flat_btn(
+                                                                    ("todo-60s", id as u64),
+                                                                    "▶60s",
+                                                                    p.electric_cyan,
+                                                                    rgb(0x161614).into(),
+                                                                    p.acid_lime,
+                                                                    p.border,
+                                                                )
+                                                                .font_weight(FontWeight::BOLD)
+                                                                .on_click(cx.listener({
+                                                                    let sprint_title = t.title.clone();
+                                                                    move |this, _, _, cx| {
+                                                                        this.start_sprint(id, sprint_title.clone(), cx);
+                                                                    }
+                                                                })),
+                                                            )
+                                                            .child(
+                                                                flat_btn(
                                                                     ("todo-snz", id as u64),
                                                                     "+15m",
                                                                     p.surface,
@@ -1279,15 +1377,15 @@ impl FocusNoteApp {
                                                             .child(
                                                                 flat_btn(
                                                                     ("todo-poke", id as u64),
-                                                                    "戳",
+                                                                    "🔥",
                                                                     p.surface,
                                                                     p.ink,
-                                                                    p.hover_bg,
+                                                                    p.tangerine,
                                                                     p.border,
                                                                 )
                                                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                                                    this.run_action(cx, "已触发提醒", move |base| {
-                                                                        api::remind_now(&base, id)
+                                                                    this.run_action(cx, "🔥 已触发 Lv.3 立即轰炸", move |base| {
+                                                                        api::bomb_todo(&base, id)
                                                                     });
                                                                 })),
                                                             )
@@ -1311,7 +1409,7 @@ impl FocusNoteApp {
                                     })),
                             ),
                     )
-                    // Section 02 / STREAM — Memos + POSSE
+                    // Section Memos + POSSE
                     .child(
                         div()
                             .v_flex()
@@ -1331,26 +1429,9 @@ impl FocusNoteApp {
                                     .border_color(p.border)
                                     .child(
                                         div()
-                                            .h_flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(
-                                                div()
-                                                    .font_family(MONO_FONT)
-                                                    .bg(p.ink)
-                                                    .text_color(p.on_ink)
-                                                    .px_1p5()
-                                                    .py_0p5()
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::BOLD)
-                                                    .child("02 / STREAM"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_base()
-                                                    .font_weight(FontWeight::BOLD)
-                                                    .child("随手记"),
-                                            ),
+                                            .text_base()
+                                            .font_weight(FontWeight::BOLD)
+                                            .child("随手记"),
                                     )
                                     .child(
                                         div()
@@ -1468,8 +1549,8 @@ impl FocusNoteApp {
                                                     .gap_1p5()
                                                     .child(
                                                         flat_btn(
-                                                            ("memo-syn", id as u64),
-                                                            "分发 ↗",
+                                                            ("memo-syn-x", id as u64),
+                                                            "→X",
                                                             p.acid_lime,
                                                             rgb(0x161614).into(),
                                                             p.electric_cyan,
@@ -1477,12 +1558,40 @@ impl FocusNoteApp {
                                                         )
                                                         .font_weight(FontWeight::BOLD)
                                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                                            this.run_action(cx, "已触发 POSSE 分发", move |base| {
-                                                                api::syndicate_memo(
-                                                                    &base,
-                                                                    id,
-                                                                    &["x", "bilibili"],
-                                                                )
+                                                            this.run_action(cx, "已分发到 X", move |base| {
+                                                                api::syndicate_memo(&base, id, &["x"])
+                                                            });
+                                                        })),
+                                                    )
+                                                    .child(
+                                                        flat_btn(
+                                                            ("memo-syn-bili", id as u64),
+                                                            "→B站",
+                                                            p.acid_lime,
+                                                            rgb(0x161614).into(),
+                                                            p.electric_cyan,
+                                                            p.border,
+                                                        )
+                                                        .font_weight(FontWeight::BOLD)
+                                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                                            this.run_action(cx, "已分发到 B站", move |base| {
+                                                                api::syndicate_memo(&base, id, &["bilibili"])
+                                                            });
+                                                        })),
+                                                    )
+                                                    .child(
+                                                        flat_btn(
+                                                            ("memo-syn-ne", id as u64),
+                                                            "→网易云",
+                                                            p.acid_lime,
+                                                            rgb(0x161614).into(),
+                                                            p.electric_cyan,
+                                                            p.border,
+                                                        )
+                                                        .font_weight(FontWeight::BOLD)
+                                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                                            this.run_action(cx, "已分发到 网易云", move |base| {
+                                                                api::syndicate_memo(&base, id, &["netease"])
                                                             });
                                                         })),
                                                     )
@@ -1506,18 +1615,26 @@ impl FocusNoteApp {
                             ),
                     ),
             )
-            .child(
-                div()
-                    .h_flex()
-                    .justify_between()
-                    .bg(p.ink)
-                    .text_color(p.on_ink)
-                    .font_family(MONO_FONT)
-                    .px_2p5()
-                    .py_1()
-                    .text_xs()
-                    .child(self.status_msg.clone())
-                    .child(self.base_url.clone()),
+            .when(
+                !self.api_online || (!self.status_msg.is_empty() && self.status_msg != "已同步"),
+                |this| {
+                    this.child(
+                        div()
+                            .h_flex()
+                            .justify_between()
+                            .bg(if self.api_online { p.ink } else { p.hot_pink })
+                            .text_color(if self.api_online {
+                                p.on_ink
+                            } else {
+                                rgb(0xffffff).into()
+                            })
+                            .font_family(MONO_FONT)
+                            .px_2p5()
+                            .py_1()
+                            .text_xs()
+                            .child(self.status_msg.clone()),
+                    )
+                },
             )
     }
 }

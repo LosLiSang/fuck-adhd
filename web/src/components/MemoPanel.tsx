@@ -143,8 +143,15 @@ export function MemoPanel({
 
   return (
     <section className="nb-panel p-4 md:p-5 min-w-0" aria-labelledby="memoHeading">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <span className="nb-label">02 / STREAM</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b-[3px] border-[var(--color-ink)]">
+        <div className="flex items-center gap-2.5">
+          <h2 id="memoHeading" className="nb-heading text-2xl md:text-[28px] leading-none m-0">
+            随手记
+          </h2>
+          <span className="inline-flex items-center justify-center min-w-[30px] px-2 py-0.5 bg-[var(--color-electric-cyan)] text-black border-2 border-[var(--color-ink)] text-xs font-bold">
+            {memos.length}
+          </span>
+        </div>
         <div className="relative flex items-center w-full sm:w-auto">
           <input
             type="search"
@@ -165,15 +172,6 @@ export function MemoPanel({
             </button>
           )}
         </div>
-      </div>
-
-      <div className="flex items-center gap-2.5 pb-3 mb-4 border-b-[3px] border-[var(--color-ink)]">
-        <h2 id="memoHeading" className="nb-heading text-2xl md:text-[28px] leading-none m-0">
-          随手记
-        </h2>
-        <span className="inline-flex items-center justify-center min-w-[30px] px-2 py-0.5 bg-[var(--color-electric-cyan)] text-black border-2 border-[var(--color-ink)] text-xs font-bold">
-          {memos.length}
-        </span>
       </div>
 
       <form
@@ -198,20 +196,12 @@ export function MemoPanel({
           placeholder="想到什么写什么，打开即写… 支持 #标签，Ctrl+Enter 秒存。"
           className="nb-input w-full p-3 text-sm resize-none min-h-[92px] overflow-hidden"
         />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-bold tracking-wider hidden sm:inline">
-            TAG: #想法 · CTRL+ENTER 保存 · 写完可一键分发 B站 / X / 网易云
-          </span>
-          <button type="submit" className="nb-btn nb-btn-ink px-4 py-2 text-xs ml-auto">
+        <div className="flex justify-end">
+          <button type="submit" className="nb-btn nb-btn-ink px-4 py-2 text-xs">
             存下这条 ↗
           </button>
         </div>
       </form>
-
-      <div className="flex items-center justify-between px-2.5 py-1.5 mb-3 bg-[var(--color-ink)] text-[var(--color-on-ink)] text-[11px] font-bold tracking-widest uppercase">
-        <span>CHRONO LOG</span>
-        <span>POSSE READY</span>
-      </div>
 
       <div className="flex flex-col gap-3.5">
         {memos.length === 0 ? (

@@ -353,7 +353,7 @@
         <button id="btnRefresh" class="btn btn-cyan">刷新数据</button>
         <button id="btnTick" class="btn btn-primary">⚡ 立即触发提醒调度</button>
         <button id="btnBackup" class="btn">⬇ SQLite 备份</button>
-        <button id="btnAuth" class="btn">🔑 Auth Token</button>
+        <button id="btnAuth" class="btn" style="display:none">🔑 Auth Token</button>
       </div>
     </header>
 
@@ -362,18 +362,18 @@
       <div class="stat-card"><div class="stat-label">碎片日记 (Memos)</div><div class="stat-val" id="stMemos">--</div><div class="stat-sub">实时 SQLite WAL</div></div>
       <div class="stat-card"><div class="stat-label">待办 TODO (Open / Done)</div><div class="stat-val" id="stTodos">--</div><div class="stat-sub" id="stSse">SSE 在线: --</div></div>
       <div class="stat-card"><div class="stat-label">社交分发记录 (失败数)</div><div class="stat-val" id="stSyns">--</div><div class="stat-sub">X / B站 / 网易云</div></div>
-      <div class="stat-card"><div class="stat-label">推送日志 (失败数)</div><div class="stat-val" id="stPush">--</div><div class="stat-sub">ntfy / Gotify / 群机器人</div></div>
+      <div class="stat-card"><div class="stat-label">推送日志 (失败数)</div><div class="stat-val" id="stPush">--</div><div class="stat-sub">邮件轰炸 / 钉钉 / 微信</div></div>
     </section>
 
     <nav class="tabs">
-      <button class="tab-btn active" data-tab="posse">1. POSSE 社交分发 (X / B站 / 网易云)</button>
-      <button class="tab-btn" data-tab="history">2. 分发历史与失败重试</button>
-      <button class="tab-btn" data-tab="channels">3. 提醒通道与推送日志</button>
+      <button class="tab-btn active" data-tab="channels">1. ADHD 痛感轰炸 (邮件 / 钉钉 / 微信)</button>
+      <button class="tab-btn" data-tab="posse">2. POSSE 社交分发 (X / B站 / 网易云)</button>
+      <button class="tab-btn" data-tab="history">3. 分发历史与失败重试</button>
       <button class="tab-btn" data-tab="data">4. TODO 与日记快管</button>
     </nav>
 
     <!-- TAB 1: POSSE -->
-    <section id="tab-posse" class="panel active">
+    <section id="tab-posse" class="panel">
       <div class="grid-3">
         <!-- X -->
         <div class="card">
@@ -506,7 +506,7 @@
     </section>
 
     <!-- TAB 3: CHANNELS & PUSH LOGS -->
-    <section id="tab-channels" class="panel">
+    <section id="tab-channels" class="panel active">
       <div class="grid-2">
         <div class="card">
           <div class="card-head">
@@ -762,6 +762,7 @@
 
     async function loadOverview() {
       const ov = await api('/api/admin/overview');
+      document.getElementById('btnAuth').style.display = ov.auth_required ? 'inline-flex' : 'none';
       document.getElementById('serverInfo').textContent =
         `Listen: ${ov.listen_addr} | Auth: ${ov.auth_required ? '已开启' : '未开启'} | Started: ${fmtTime(ov.started_at)}`;
       document.getElementById('stUptime').textContent = fmtUptime(ov.uptime_sec);

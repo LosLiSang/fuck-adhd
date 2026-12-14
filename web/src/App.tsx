@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, UnauthorizedError } from './api';
 import { AuthModal } from './components/AuthModal';
 import { MemoPanel } from './components/MemoPanel';
-import { SettingsModal } from './components/SettingsModal';
 import { SyndicateModal } from './components/SyndicateModal';
 import { TodoPanel } from './components/TodoPanel';
 import type { Memo, ReminderEvent, Todo } from './types';
@@ -20,9 +19,9 @@ export default function App() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [sseOnline, setSseOnline] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [syndicateTarget, setSyndicateTarget] = useState<Memo | null>(null);
   const [activeAlert, setActiveAlert] = useState<ReminderEvent | null>(null);
+  const [sprint, setSprint] = useState<{ todoId: number; title: string; remainingSec: number } | null>(null);
   const [toast, setToast] = useState('');
   const [soundEnabled, setSoundEnabled] = useState(
     () => localStorage.getItem('fn_sound') !== '0'
@@ -217,64 +216,63 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [searchQuery, authRequired, loadMemos]);
 
-  const openTodoCount = todos.filter((t) => t.status === 'open').length;
-  const clockStr = new Date(nowMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const sprintActive = sprint !== null;
+  useEffect(() => {
+    if (!sprintActive) return;
+    const id = window.setInterval(() => {
+      setSprint((prev) => {
+        if (!prev) return null;
+        if (prev.remainingSec <= 1) {
+          playChime();
+          showToast('🎉 前 60 秒已突破！继续顺势干完或点完成');
+          return null;
+        }
+        return { ...prev, remainingSec: prev.remainingSec - 1 };
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [sprintActive, playChime, showToast]);
 
   return (
     <div className="max-w-[1280px] mx-auto px-2.5 sm:px-4 pt-3 pb-16">
-      {/* Top Brutal Status Strip */}
-      <div className="flex flex-wrap items-center gap-2.5 bg-[var(--color-ink)] text-[var(--color-on-ink)] border-[3px] border-[var(--color-ink)] px-3.5 py-2 mb-4 text-xs font-bold tracking-widest uppercase">
-        <div className="inline-flex items-center gap-2">
-          <span
-            className={`w-2.5 h-2.5 inline-block border-2 border-[var(--color-on-ink)] ${
-              sseOnline ? 'bg-[var(--color-acid-lime)]' : 'bg-[var(--color-hot-pink)]'
-            }`}
-          />
-          <span>{sseOnline ? 'SSE // LIVE' : 'SSE // OFFLINE'}</span>
-        </div>
-        <span className="w-1.5 h-1.5 bg-[var(--color-acid-lime)] inline-block" aria-hidden="true" />
-        <span>TODO // {openTodoCount}</span>
-        <span className="w-1.5 h-1.5 bg-[var(--color-acid-lime)] inline-block" aria-hidden="true" />
-        <span>MEMO // {memos.length}</span>
-        <span className="ml-auto hidden sm:inline">{clockStr}</span>
-      </div>
-
-      {/* Header */}
-      <header className="nb-panel px-4 py-3.5 mb-6 flex flex-wrap items-center justify-between gap-3.5">
+      {/* Compact Header */}
+      <header className="nb-panel px-4 py-3 mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="inline-flex items-center justify-center w-10 h-10 bg-[var(--color-ink)] text-[var(--color-acid-lime)] border-2 border-[var(--color-ink)] nb-heading text-lg shrink-0">
+          <span className="inline-flex items-center justify-center w-9 h-9 bg-[var(--color-ink)] text-[var(--color-acid-lime)] border-2 border-[var(--color-ink)] nb-heading text-base shrink-0">
             FA
           </span>
-          <div className="flex flex-col min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <span className="nb-heading text-2xl leading-none">FUCK-ADHD</span>
-            <span className="text-[11px] font-bold tracking-widest uppercase hidden sm:inline mt-1">
-              GO + REACT PWA · POSSE READY
-            </span>
+            <span
+              title={sseOnline ? 'SSE 实时提醒在线' : 'SSE 连接断开'}
+              className={`w-2.5 h-2.5 inline-block border-2 border-[var(--color-ink)] shrink-0 ${
+                sseOnline ? 'bg-[var(--color-acid-lime)]' : 'bg-[var(--color-hot-pink)]'
+              }`}
+            />
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={!('Notification' in window)}
-            onClick={async () => {
-              if (!('Notification' in window)) return;
-              const perm = await Notification.requestPermission();
-              setNotifyPerm(perm);
-              if (perm === 'granted') {
-                triggerBrowserNotification('fuck-adhd 通知已就绪', '到期提醒会直接弹在这里。');
-              }
-            }}
-            className={`nb-btn px-2.5 py-1.5 text-xs ${
-              notifyPerm === 'granted' ? '!bg-[var(--color-electric-cyan)] !text-black' : ''
-            }`}
-          >
-            {notifyPerm === 'granted' ? '通知已开' : notifyPerm === 'denied' ? '通知被拒' : '开启通知'}
-          </button>
+          {'Notification' in window && notifyPerm !== 'granted' && (
+            <button
+              type="button"
+              onClick={async () => {
+                const perm = await Notification.requestPermission();
+                setNotifyPerm(perm);
+                if (perm === 'granted') {
+                  triggerBrowserNotification('fuck-adhd 通知已就绪', '到期提醒会直接弹在这里。');
+                }
+              }}
+              className="nb-btn nb-btn-primary px-2.5 py-1.5 text-xs"
+            >
+              {notifyPerm === 'denied' ? '通知被拒' : '开启通知'}
+            </button>
+          )}
 
           <button
             type="button"
             aria-pressed={soundEnabled}
+            title={soundEnabled ? '提示音已开' : '提示音已关'}
             onClick={() => {
               const next = !soundEnabled;
               setSoundEnabled(next);
@@ -284,7 +282,7 @@ export default function App() {
               soundEnabled ? '!bg-[var(--color-electric-cyan)] !text-black' : ''
             }`}
           >
-            {soundEnabled ? '提示音开' : '提示音关'}
+            {soundEnabled ? '🔊' : '🔇'}
           </button>
 
           {installPrompt && (
@@ -309,30 +307,58 @@ export default function App() {
             {theme === 'light' ? '暗黑' : '白纸'}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            className="nb-btn px-2.5 py-1.5 text-xs"
-          >
-            推送设置
-          </button>
-
           <a
             href="/admin"
             className="nb-btn px-2.5 py-1.5 text-xs no-underline inline-flex items-center"
           >
             管理后台
           </a>
-
-          <a
-            href="/api/memos/export.md"
-            download="fuck-adhd-memos.md"
-            className="nb-btn px-2.5 py-1.5 text-xs no-underline inline-flex items-center"
-          >
-            导出 MD
-          </a>
         </div>
       </header>
+
+      {/* 60-Second Anti-Procrastination Micro-Sprint Banner */}
+      {sprint && (
+        <section
+          aria-live="polite"
+          className="bg-[var(--color-acid-lime)] text-black border-[3px] border-[var(--color-ink)] shadow-[var(--shadow-lg)] p-3.5 mb-5 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <span className="bg-[var(--color-ink)] text-[var(--color-acid-lime)] border-2 border-[var(--color-ink)] px-2 py-1 text-sm font-black tabular-nums shrink-0">
+              00:{String(sprint.remainingSec).padStart(2, '0')}
+            </span>
+            <div className="min-w-0">
+              <div className="nb-heading text-base leading-tight truncate">
+                🚀 先干 60 秒：{sprint.title}
+              </div>
+              <div className="text-[11px] font-bold opacity-80">
+                别求一次做完，先动起来坚持这 1 分钟！
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={async () => {
+                const targetId = sprint.todoId;
+                setSprint(null);
+                await api.completeTodo(targetId);
+                await loadTodos();
+                showToast('✓ 干得漂亮，已完成');
+              }}
+              className="nb-btn nb-btn-ink px-3 py-1.5 text-xs"
+            >
+              ✓ 搞定了
+            </button>
+            <button
+              type="button"
+              onClick={() => setSprint(null)}
+              className="nb-btn px-2.5 py-1.5 text-xs"
+            >
+              停止
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Active Reminder Banner */}
       {activeAlert && (
@@ -419,8 +445,11 @@ export default function App() {
             showToast('已推迟 15 分钟');
           }}
           onPoke={async (id) => {
-            await api.remindNow(id);
-            showToast('已发送多端提醒');
+            await api.remindNow(id, true);
+            showToast('🔥 已发送 Lv.3 立即轰炸');
+          }}
+          onStartSprint={(t) => {
+            setSprint({ todoId: t.id, title: t.title, remainingSec: 60 });
           }}
           onDelete={async (id) => {
             await api.deleteTodo(id);
@@ -459,8 +488,6 @@ export default function App() {
           showToast('已提交社交分发');
         }}
       />
-
-      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
       <AuthModal
         open={authRequired}

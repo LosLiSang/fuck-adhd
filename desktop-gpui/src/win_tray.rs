@@ -19,12 +19,19 @@ mod imp {
     const WM_NULL: u32 = 0x0000;
     const WM_CLOSE: u32 = 0x0010;
     const WM_DESTROY: u32 = 0x0002;
+    const WM_HOTKEY: u32 = 0x0312;
     const WM_USER: u32 = 0x0400;
     const WM_TRAYICON: u32 = WM_USER + 42;
     const WM_LBUTTONUP: u32 = 0x0202;
     const WM_LBUTTONDBLCLK: u32 = 0x0203;
     const WM_RBUTTONUP: u32 = 0x0205;
     const WM_CONTEXTMENU: u32 = 0x007B;
+
+    const MOD_ALT: u32 = 0x0001;
+    const MOD_CONTROL: u32 = 0x0002;
+    const MOD_NOREPEAT: u32 = 0x4000;
+    const VK_SPACE: u32 = 0x20;
+    const HOTKEY_TOGGLE_HUD: i32 = 1;
 
     const NIM_ADD: u32 = 0x0000_0000;
     const NIM_DELETE: u32 = 0x0000_0002;
@@ -165,6 +172,8 @@ mod imp {
             flags: u32,
         ) -> *mut c_void;
         fn DestroyIcon(h_icon: *mut c_void) -> i32;
+        fn RegisterHotKey(hwnd: *mut c_void, id: i32, fs_modifiers: u32, vk: u32) -> i32;
+        fn UnregisterHotKey(hwnd: *mut c_void, id: i32) -> i32;
     }
 
     #[link(name = "shell32")]
@@ -214,7 +223,7 @@ mod imp {
                 return;
             }
             let w_show = to_wide("打开 fuck-adhd");
-            let w_hud = to_wide("切换悬浮 TODO");
+            let w_hud = to_wide("切换悬浮 TODO (Ctrl+Alt+Space)");
             let w_test = to_wide("发送测试常驻通知");
             let w_quit = to_wide("退出 fuck-adhd");
 
@@ -263,7 +272,14 @@ mod imp {
                     }
                     0
                 }
+                WM_HOTKEY => {
+                    if (w_param as i32) == HOTKEY_TOGGLE_HUD {
+                        send_cmd(TrayCommand::ToggleHud);
+                    }
+                    0
+                }
                 WM_CLOSE | WM_DESTROY => {
+                    UnregisterHotKey(hwnd, HOTKEY_TOGGLE_HUD);
                     remove_tray_icon_only(hwnd);
                     PostQuitMessage(0);
                     0
@@ -347,6 +363,15 @@ mod imp {
             nid.sz_tip = copy_tip("fuck-adhd · 眼前的事 & 随手记");
             if Shell_NotifyIconW(NIM_ADD, &mut nid) == 0 {
                 eprintln!("[fuck-adhd][Tray] Shell_NotifyIconW(NIM_ADD) failed");
+            }
+            if RegisterHotKey(
+                hwnd,
+                HOTKEY_TOGGLE_HUD,
+                MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+                VK_SPACE,
+            ) == 0
+            {
+                eprintln!("[fuck-adhd][Tray] RegisterHotKey(Ctrl+Alt+Space) failed");
             }
 
             let mut msg: MSG = core::mem::zeroed();

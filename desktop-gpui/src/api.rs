@@ -135,11 +135,20 @@ pub fn snooze_todo(base_url: &str, id: i64, minutes: i64) -> Result<(), String> 
     Ok(())
 }
 
+#[allow(dead_code)]
 pub fn remind_now(base_url: &str, id: i64) -> Result<(), String> {
     let url = format!("{base_url}/api/todos/{id}/remind-now");
     ureq::post(&url)
         .send_string("")
         .map_err(|e| format!("POST remind-now: {e}"))?;
+    Ok(())
+}
+
+pub fn bomb_todo(base_url: &str, id: i64) -> Result<(), String> {
+    let url = format!("{base_url}/api/todos/{id}/remind-now");
+    ureq::post(&url)
+        .send_json(serde_json::json!({ "forceBomb": true }))
+        .map_err(|e| format!("POST remind-now bomb: {e}"))?;
     Ok(())
 }
 

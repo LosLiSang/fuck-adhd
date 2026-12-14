@@ -1,4 +1,4 @@
-import type { ChannelsConfig, Memo, PushLog, Syndication, SyndicationConfig, Todo } from './types';
+import type { Memo, Syndication, Todo } from './types';
 
 export class UnauthorizedError extends Error {
   constructor() {
@@ -61,8 +61,11 @@ export const api = {
       body: JSON.stringify({ minutes }),
     }),
 
-  remindNow: (id: number) =>
-    request<{ ok: boolean }>(`/api/todos/${id}/remind-now`, { method: 'POST' }),
+  remindNow: (id: number, forceBomb = false) =>
+    request<{ ok: boolean }>(`/api/todos/${id}/remind-now`, {
+      method: 'POST',
+      body: JSON.stringify({ forceBomb }),
+    }),
 
   deleteTodo: (id: number) =>
     request<{ ok: boolean }>(`/api/todos/${id}`, { method: 'DELETE' }),
@@ -93,32 +96,4 @@ export const api = {
         body: JSON.stringify({ platforms }),
       }
     ),
-
-  getChannels: () => request<{ channels: ChannelsConfig }>('/api/settings/channels'),
-
-  saveChannels: (channels: ChannelsConfig) =>
-    request<{ channels: ChannelsConfig }>('/api/settings/channels', {
-      method: 'PUT',
-      body: JSON.stringify({ channels }),
-    }),
-
-  testChannels: (channels: ChannelsConfig) =>
-    request<{ ok: boolean; results: Array<{ channel: string; ok: boolean; detail: string }> }>(
-      '/api/settings/channels/test',
-      {
-        method: 'POST',
-        body: JSON.stringify({ channels }),
-      }
-    ),
-
-  listPushLogs: (limit = 20) =>
-    request<{ logs: PushLog[] }>(`/api/push-logs?limit=${limit}`),
-
-  getSyndication: () => request<{ syndication: SyndicationConfig }>('/api/settings/syndication'),
-
-  saveSyndication: (syndication: SyndicationConfig) =>
-    request<{ syndication: SyndicationConfig }>('/api/settings/syndication', {
-      method: 'PUT',
-      body: JSON.stringify({ syndication }),
-    }),
 };

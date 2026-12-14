@@ -1,7 +1,7 @@
 #[cfg(target_os = "windows")]
 mod imp {
     use core::ffi::c_void;
-    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
 
     const HWND_TOPMOST: isize = -1;
     const HWND_NOTOPMOST: isize = -2;
@@ -21,6 +21,7 @@ mod imp {
     const SW_SHOWNOACTIVATE: i32 = 4;
     const SW_SHOW: i32 = 5;
     const SW_RESTORE: i32 = 9;
+    const SM_CXSCREEN: i32 = 0;
     const MB_ICONASTERISK: u32 = 0x0000_0040;
     const WM_SETICON: u32 = 0x0080;
     const ICON_SMALL: usize = 0;
@@ -37,6 +38,20 @@ mod imp {
     static HAS_ORIG_STYLES: AtomicBool = AtomicBool::new(false);
     static FLOATING_MODE: AtomicBool = AtomicBool::new(false);
     static LAST_FG_WAS_DESKTOP: AtomicBool = AtomicBool::new(false);
+    static SAVED_HUD_X: AtomicI32 = AtomicI32::new(0);
+    static SAVED_HUD_Y: AtomicI32 = AtomicI32::new(0);
+    static HAS_SAVED_HUD_POS: AtomicBool = AtomicBool::new(false);
+    static SAVED_FULL_X: AtomicI32 = AtomicI32::new(0);
+    static SAVED_FULL_Y: AtomicI32 = AtomicI32::new(0);
+    static HAS_SAVED_FULL_POS: AtomicBool = AtomicBool::new(false);
+
+    #[repr(C)]
+    struct RECT {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
 
     #[link(name = "user32")]
     unsafe extern "system" {
@@ -55,6 +70,8 @@ mod imp {
         fn GetWindowLongPtrW(hwnd: *mut c_void, n_index: i32) -> isize;
         fn SetWindowLongPtrW(hwnd: *mut c_void, n_index: i32, dw_new_long: isize) -> isize;
         fn GetClassNameW(hwnd: *mut c_void, lp_class_name: *mut u16, n_max_count: i32) -> i32;
+        fn GetWindowRect(hwnd: *mut c_void, lp_rect: *mut RECT) -> i32;
+        fn GetSystemMetrics(n_index: i32) -> i32;
         fn SetWindowPos(
             hwnd: *mut c_void,
             hwnd_insert_after: *mut c_void,
@@ -244,6 +261,25 @@ mod imp {
             FLOATING_MODE.store(enabled, Ordering::SeqCst);
             LAST_FG_WAS_DESKTOP.store(false, Ordering::SeqCst);
 
+            // Save window coordinates of the mode we are leaving
+            let mut rc = RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            if GetWindowRect(hwnd, &mut rc) != 0 {
+                if enabled {
+                    SAVED_FULL_X.store(rc.left, Ordering::SeqCst);
+                    SAVED_FULL_Y.store(rc.top, Ordering::SeqCst);
+                    HAS_SAVED_FULL_POS.store(true, Ordering::SeqCst);
+                } else {
+                    SAVED_HUD_X.store(rc.left, Ordering::SeqCst);
+                    SAVED_HUD_Y.store(rc.top, Ordering::SeqCst);
+                    HAS_SAVED_HUD_POS.store(true, Ordering::SeqCst);
+                }
+            }
+
             // Hide briefly so Explorer reliably removes or restores the taskbar button.
             ShowWindow(hwnd, SW_HIDE);
             if enabled {
@@ -252,29 +288,52 @@ mod imp {
                 SetWindowLongPtrW(hwnd, GWL_STYLE, new_style);
                 SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex);
                 ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                let (tx, ty) = if HAS_SAVED_HUD_POS.load(Ordering::SeqCst) {
+                    (
+                        SAVED_HUD_X.load(Ordering::SeqCst),
+                        SAVED_HUD_Y.load(Ordering::SeqCst),
+                    )
+                } else {
+                    let sw = GetSystemMetrics(SM_CXSCREEN);
+                    ((sw - 392).max(20), 48)
+                };
                 SetWindowPos(
                     hwnd,
                     HWND_TOPMOST as *mut c_void,
+                    tx,
+                    ty,
                     0,
                     0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
                 );
             } else {
                 let new_ex = (orig_ex & !WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW;
                 SetWindowLongPtrW(hwnd, GWL_STYLE, orig_style);
                 SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex);
                 ShowWindow(hwnd, SW_SHOW);
-                SetWindowPos(
-                    hwnd,
-                    HWND_NOTOPMOST as *mut c_void,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED,
-                );
+                if HAS_SAVED_FULL_POS.load(Ordering::SeqCst) {
+                    let fx = SAVED_FULL_X.load(Ordering::SeqCst);
+                    let fy = SAVED_FULL_Y.load(Ordering::SeqCst);
+                    SetWindowPos(
+                        hwnd,
+                        HWND_NOTOPMOST as *mut c_void,
+                        fx,
+                        fy,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_FRAMECHANGED,
+                    );
+                } else {
+                    SetWindowPos(
+                        hwnd,
+                        HWND_NOTOPMOST as *mut c_void,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED,
+                    );
+                }
                 SetForegroundWindow(hwnd);
             }
             true
