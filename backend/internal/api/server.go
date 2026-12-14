@@ -1,0 +1,726 @@
+package api
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/LosLiSang/focus-note/backend/internal/config"
+	"github.com/LosLiSang/focus-note/backend/internal/notify"
+	"github.com/LosLiSang/focus-note/backend/internal/scheduler"
+	"github.com/LosLiSang/focus-note/backend/internal/sse"
+	"github.com/LosLiSang/focus-note/backend/internal/store"
+	"github.com/LosLiSang/focus-note/backend/internal/syndication"
+)
+
+type Server struct {
+	cfg       config.Config
+	store     *store.Store
+	hub       *sse.Hub
+	scheduler *scheduler.Scheduler
+	staticFS  fs.FS
+	mux       *http.ServeMux
+}
+
+func NewServer(cfg config.Config, st *store.Store, hub *sse.Hub, sched *scheduler.Scheduler, distFS fs.FS) *Server {
+	subFS, err := fs.Sub(distFS, "dist")
+	if err != nil {
+		subFS = distFS
+	}
+	s := &Server{
+		cfg:       cfg,
+		store:     st,
+		hub:       hub,
+		scheduler: sched,
+		staticFS:  subFS,
+		mux:       http.NewServeMux(),
+	}
+	s.registerRoutes()
+	return s
+}
+
+func (s *Server) Handler() http.Handler {
+	return s.mux
+}
+
+func (s *Server) Scheduler() *scheduler.Scheduler {
+	return s.scheduler
+}
+
+func (s *Server) registerRoutes() {
+	s.mux.HandleFunc("GET /api/health", s.handleHealth)
+	s.mux.HandleFunc("POST /api/auth/login", s.handleLogin)
+
+	s.mux.HandleFunc("GET /api/events", s.withAuth(s.handleSSE))
+
+	s.mux.HandleFunc("GET /api/memos", s.withAuth(s.handleListMemos))
+	s.mux.HandleFunc("POST /api/memos", s.withAuth(s.handleCreateMemo))
+	s.mux.HandleFunc("GET /api/memos/export.md", s.withAuth(s.handleExportMemos))
+	s.mux.HandleFunc("PATCH /api/memos/{id}", s.withAuth(s.handleUpdateMemo))
+	s.mux.HandleFunc("DELETE /api/memos/{id}", s.withAuth(s.handleDeleteMemo))
+	s.mux.HandleFunc("POST /api/memos/{id}/syndicate", s.withAuth(s.handleSyndicateMemo))
+
+	s.mux.HandleFunc("GET /api/todos", s.withAuth(s.handleListTodos))
+	s.mux.HandleFunc("POST /api/todos", s.withAuth(s.handleCreateTodo))
+	s.mux.HandleFunc("PATCH /api/todos/{id}", s.withAuth(s.handleUpdateTodo))
+	s.mux.HandleFunc("DELETE /api/todos/{id}", s.withAuth(s.handleDeleteTodo))
+	s.mux.HandleFunc("POST /api/todos/{id}/done", s.withAuth(s.handleCompleteTodo))
+	s.mux.HandleFunc("POST /api/todos/{id}/reopen", s.withAuth(s.handleReopenTodo))
+	s.mux.HandleFunc("POST /api/todos/{id}/snooze", s.withAuth(s.handleSnoozeTodo))
+	s.mux.HandleFunc("POST /api/todos/{id}/remind-now", s.withAuth(s.handleRemindNow))
+
+	s.mux.HandleFunc("GET /api/settings/channels", s.withAuth(s.handleGetChannels))
+	s.mux.HandleFunc("PUT /api/settings/channels", s.withAuth(s.handleSaveChannels))
+	s.mux.HandleFunc("POST /api/settings/channels/test", s.withAuth(s.handleTestChannels))
+	s.mux.HandleFunc("GET /api/push-logs", s.withAuth(s.handleListPushLogs))
+
+	s.mux.HandleFunc("GET /api/settings/syndication", s.withAuth(s.handleGetSyndication))
+	s.mux.HandleFunc("PUT /api/settings/syndication", s.withAuth(s.handleSaveSyndication))
+
+	s.mux.HandleFunc("/", s.handleStatic)
+}
+
+func writeJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func readJSON(r *http.Request, dst any) error {
+	defer r.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(r.Body, 512*1024))
+	if err != nil {
+		return err
+	}
+	if len(strings.TrimSpace(string(body))) == 0 {
+		return nil
+	}
+	return json.Unmarshal(body, dst)
+}
+
+func timingSafeEqual(a, b string) bool {
+	if len(a) != len(b) || len(a) == 0 {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+func (s *Server) isAuthorized(r *http.Request) bool {
+	tok := s.cfg.AuthToken
+	if tok == "" {
+		return true
+	}
+	if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+		if timingSafeEqual(strings.TrimSpace(strings.TrimPrefix(auth, "Bearer ")), tok) {
+			return true
+		}
+	}
+	if c, err := r.Cookie("fn_token"); err == nil {
+		if val, uErr := url.QueryUnescape(c.Value); uErr == nil {
+			if timingSafeEqual(val, tok) {
+				return true
+			}
+		} else if timingSafeEqual(c.Value, tok) {
+			return true
+		}
+	}
+	if q := r.URL.Query().Get("token"); q != "" {
+		if timingSafeEqual(q, tok) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) withAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.isAuthorized(r) {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{
+				"error":        "Unauthorized",
+				"authRequired": true,
+			})
+			return
+		}
+		next(w, r)
+	}
+}
+
+func parseID(r *http.Request) (int64, error) {
+	return strconv.ParseInt(r.PathValue("id"), 10, 64)
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":               true,
+		"authRequired":     s.cfg.AuthToken != "",
+		"authorized":       s.isAuthorized(r),
+		"schedulerEnabled": s.scheduler.Enabled(),
+		"sseClients":       s.hub.Count(),
+	})
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Token string `json:"token"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if s.cfg.AuthToken == "" {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+	if !timingSafeEqual(body.Token, s.cfg.AuthToken) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "口令不对，再核对一下"})
+		return
+	}
+	cookie := &http.Cookie{
+		Name:     "fn_token",
+		Value:    url.QueryEscape(s.cfg.AuthToken),
+		Path:     "/",
+		MaxAge:   2592000,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+	}
+	http.SetCookie(w, cookie)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Streaming unsupported"})
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache, no-transform")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	ch := s.hub.Add()
+	defer s.hub.Remove(ch)
+
+	initPayload, _ := json.Marshal(map[string]any{
+		"type":      "connected",
+		"timestamp": time.Now().UnixMilli(),
+	})
+	_, _ = fmt.Fprintf(w, "data: %s\n\n", initPayload)
+	flusher.Flush()
+
+	heartbeat := time.NewTicker(25 * time.Second)
+	defer heartbeat.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case msg, open := <-ch:
+			if !open {
+				return
+			}
+			if _, err := w.Write(msg); err != nil {
+				return
+			}
+			flusher.Flush()
+		case <-heartbeat.C:
+			if _, err := w.Write([]byte(": ping\n\n")); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}
+
+func (s *Server) handleListMemos(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	memos, err := s.store.ListMemos(q, limit)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"memos": memos})
+}
+
+func (s *Server) handleCreateMemo(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Content string `json:"content"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	memo, err := s.store.CreateMemo(body.Content)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrInvalid) {
+			status = http.StatusBadRequest
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"memo": memo})
+}
+
+func (s *Server) handleUpdateMemo(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid memo id"})
+		return
+	}
+	var body struct {
+		Content string `json:"content"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	memo, err := s.store.UpdateMemo(id, body.Content)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			status = http.StatusNotFound
+		} else if errors.Is(err, store.ErrInvalid) {
+			status = http.StatusBadRequest
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"memo": memo})
+}
+
+func (s *Server) handleDeleteMemo(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid memo id"})
+		return
+	}
+	if err := s.store.DeleteMemo(id); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleExportMemos(w http.ResponseWriter, r *http.Request) {
+	md, err := s.store.ExportMemosMarkdown()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="focus-note-memos.md"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(md))
+}
+
+func (s *Server) handleSyndicateMemo(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid memo id"})
+		return
+	}
+	var body struct {
+		Platforms []string `json:"platforms"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if len(body.Platforms) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "至少选择一个分发平台"})
+		return
+	}
+	memo, err := s.store.GetMemo(id)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	results, err := syndication.SyndicateMemo(r.Context(), s.store, memo, body.Platforms)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	updated, _ := s.store.GetMemo(id)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":           true,
+		"syndications": results,
+		"memo":         updated,
+	})
+}
+
+func (s *Server) handleListTodos(w http.ResponseWriter, r *http.Request) {
+	includeDone := r.URL.Query().Get("includeDone") == "1"
+	todos, err := s.store.ListTodos(includeDone)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"todos": todos})
+}
+
+func (s *Server) handleCreateTodo(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Title             string `json:"title"`
+		RemindIntervalMin *int   `json:"remindIntervalMin"`
+		RemindIntervalAlt *int   `json:"remind_interval_min"`
+		NextRemindAt      *int64 `json:"nextRemindAt"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	interval := 0
+	if body.RemindIntervalMin != nil {
+		interval = *body.RemindIntervalMin
+	} else if body.RemindIntervalAlt != nil {
+		interval = *body.RemindIntervalAlt
+	}
+	todo, err := s.store.CreateTodo(body.Title, interval, body.NextRemindAt)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrInvalid) {
+			status = http.StatusBadRequest
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"todo": todo})
+}
+
+func (s *Server) handleUpdateTodo(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid todo id"})
+		return
+	}
+	var body struct {
+		Title             *string `json:"title"`
+		RemindIntervalMin *int    `json:"remindIntervalMin"`
+		NextRemindAt      *int64  `json:"nextRemindAt"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	todo, err := s.store.UpdateTodo(id, body.Title, body.RemindIntervalMin, body.NextRemindAt)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			status = http.StatusNotFound
+		} else if errors.Is(err, store.ErrInvalid) {
+			status = http.StatusBadRequest
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"todo": todo})
+}
+
+func (s *Server) handleDeleteTodo(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid todo id"})
+		return
+	}
+	if err := s.store.DeleteTodo(id); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleCompleteTodo(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid todo id"})
+		return
+	}
+	todo, err := s.store.CompleteTodo(id)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"todo": todo})
+}
+
+func (s *Server) handleReopenTodo(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid todo id"})
+		return
+	}
+	todo, err := s.store.ReopenTodo(id)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"todo": todo})
+}
+
+func (s *Server) handleSnoozeTodo(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid todo id"})
+		return
+	}
+	var body struct {
+		Minutes int `json:"minutes"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	todo, err := s.store.SnoozeTodo(id, body.Minutes)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"todo": todo})
+}
+
+func (s *Server) handleRemindNow(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid todo id"})
+		return
+	}
+	todo, err := s.store.GetTodo(id)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	cfg, err := s.store.GetChannelsConfig()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	idCopy := todo.ID
+	results := notify.Dispatch(r.Context(), notify.Params{
+		Title:          "提醒：" + todo.Title,
+		Body:           "手动戳一下提醒 · 点开处理或延后",
+		TodoID:         &idCopy,
+		ChannelsConfig: cfg,
+		Hub:            s.hub,
+		Store:          s.store,
+		AppURL:         s.cfg.AppURL,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"results": results,
+	})
+}
+
+func (s *Server) handleGetChannels(w http.ResponseWriter, r *http.Request) {
+	cfg, err := s.store.GetChannelsConfig()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"channels": cfg})
+}
+
+func (s *Server) handleSaveChannels(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Channels *store.ChannelsConfig `json:"channels"`
+	}
+	rawBytes, err := io.ReadAll(io.LimitReader(r.Body, 512*1024))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Failed to read body"})
+		return
+	}
+	_ = r.Body.Close()
+
+	var cfg store.ChannelsConfig
+	if err := json.Unmarshal(rawBytes, &body); err == nil && body.Channels != nil {
+		cfg = *body.Channels
+	} else if err := json.Unmarshal(rawBytes, &cfg); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+
+	saved, err := s.store.SaveChannelsConfig(cfg)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"channels": saved})
+}
+
+func (s *Server) handleTestChannels(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Channels *store.ChannelsConfig `json:"channels"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	var cfg store.ChannelsConfig
+	var err error
+	if body.Channels != nil {
+		cfg, err = s.store.SaveChannelsConfig(*body.Channels)
+	} else {
+		cfg, err = s.store.GetChannelsConfig()
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	results := notify.Dispatch(r.Context(), notify.Params{
+		Title:          "FocusNote 测试提醒",
+		Body:           "多端推送通道测试成功，现在这个提醒是通的。",
+		TodoID:         nil,
+		ChannelsConfig: cfg,
+		Hub:            s.hub,
+		Store:          s.store,
+		AppURL:         s.cfg.AppURL,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"results": results,
+	})
+}
+
+func (s *Server) handleListPushLogs(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	logs, err := s.store.ListPushLogs(limit)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"logs": logs})
+}
+
+func (s *Server) handleGetSyndication(w http.ResponseWriter, r *http.Request) {
+	cfg, err := s.store.GetSyndicationConfig()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"syndication": cfg})
+}
+
+func (s *Server) handleSaveSyndication(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Syndication *store.SyndicationConfig `json:"syndication"`
+	}
+	rawBytes, err := io.ReadAll(io.LimitReader(r.Body, 512*1024))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Failed to read body"})
+		return
+	}
+	_ = r.Body.Close()
+
+	cfg := store.DefaultSyndicationConfig()
+	if err := json.Unmarshal(rawBytes, &body); err == nil && body.Syndication != nil {
+		cfg = *body.Syndication
+	} else if err := json.Unmarshal(rawBytes, &cfg); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+
+	saved, err := s.store.SaveSyndicationConfig(cfg)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"syndication": saved})
+}
+
+func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "API endpoint not found"})
+		return
+	}
+
+	clean := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+	if clean == "" || clean == "." {
+		clean = "index.html"
+	}
+
+	data, err := fs.ReadFile(s.staticFS, clean)
+	if err != nil {
+		// SPA fallback to index.html if file not found
+		if clean != "index.html" {
+			data, err = fs.ReadFile(s.staticFS, "index.html")
+			if err == nil {
+				clean = "index.html"
+			}
+		}
+	}
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	ext := strings.ToLower(path.Ext(clean))
+	switch ext {
+	case ".html":
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+	case ".css":
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+	case ".js":
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		if clean == "sw.js" {
+			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+			w.Header().Set("Service-Worker-Allowed", "/")
+		} else {
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+		}
+	case ".json":
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+	case ".svg":
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+	case ".png":
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+	}
+
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}

@@ -1,0 +1,17 @@
+# Dependencies & build outputs
+web/node_modules/
+backend/webdist/dist/*
+!backend/webdist/dist/.gitkeep
+backend/focus-note
+backend/focus-note.exe
+desktop-gpui/target/
+
+# Local runtime & secrets
+data/
+*.db
+*.db-wal
+*.db-shm
+.env
+*.log
+.DS_Store
+Thumbs.db

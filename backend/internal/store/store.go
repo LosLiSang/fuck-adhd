@@ -1,0 +1,817 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+var (
+	ErrNotFound = errors.New("not found")
+	ErrInvalid  = errors.New("invalid input")
+)
+
+type Memo struct {
+	ID           int64        `json:"id"`
+	Content      string       `json:"content"`
+	CreatedAt    int64        `json:"created_at"`
+	UpdatedAt    int64        `json:"updated_at"`
+	Syndications []Syndication `json:"syndications"`
+}
+
+type Syndication struct {
+	ID        int64  `json:"id"`
+	MemoID    int64  `json:"memo_id"`
+	Platform  string `json:"platform"`
+	Status    string `json:"status"`
+	RemoteURL string `json:"remote_url"`
+	Error     string `json:"error"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
+type Todo struct {
+	ID                int64  `json:"id"`
+	Title             string `json:"title"`
+	Status            string `json:"status"`
+	RemindIntervalMin int    `json:"remind_interval_min"`
+	NextRemindAt      *int64 `json:"next_remind_at"`
+	LastRemindedAt    *int64 `json:"last_reminded_at"`
+	CreatedAt         int64  `json:"created_at"`
+	CompletedAt       *int64 `json:"completed_at"`
+}
+
+type PushLog struct {
+	ID        int64  `json:"id"`
+	TodoID    *int64 `json:"todo_id"`
+	Channel   string `json:"channel"`
+	Ok        int    `json:"ok"`
+	Detail    string `json:"detail"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+type NtfyConfig struct {
+	Enabled bool   `json:"enabled"`
+	URL     string `json:"url"`
+	Token   string `json:"token"`
+}
+
+type GotifyConfig struct {
+	Enabled bool   `json:"enabled"`
+	URL     string `json:"url"`
+	Token   string `json:"token"`
+}
+
+type WebhookURLConfig struct {
+	Enabled    bool   `json:"enabled"`
+	WebhookURL string `json:"webhookUrl"`
+}
+
+type GenericWebhookConfig struct {
+	Enabled     bool   `json:"enabled"`
+	URL         string `json:"url"`
+	HeadersJson string `json:"headersJson"`
+}
+
+type ChannelsConfig struct {
+	Ntfy     NtfyConfig           `json:"ntfy"`
+	Gotify   GotifyConfig         `json:"gotify"`
+	Feishu   WebhookURLConfig     `json:"feishu"`
+	Wecom    WebhookURLConfig     `json:"wecom"`
+	Dingtalk WebhookURLConfig     `json:"dingtalk"`
+	Webhook  GenericWebhookConfig `json:"webhook"`
+}
+
+type PlatformSyndicationConfig struct {
+	Enabled   bool   `json:"enabled"`
+	BridgeURL string `json:"bridgeUrl"`
+	Token     string `json:"token"`
+	DryRun    bool   `json:"dryRun"`
+}
+
+type SyndicationConfig struct {
+	X        PlatformSyndicationConfig `json:"x"`
+	Bilibili PlatformSyndicationConfig `json:"bilibili"`
+	Netease  PlatformSyndicationConfig `json:"netease"`
+}
+
+func DefaultSyndicationConfig() SyndicationConfig {
+	return SyndicationConfig{
+		X:        PlatformSyndicationConfig{DryRun: true},
+		Bilibili: PlatformSyndicationConfig{DryRun: true},
+		Netease:  PlatformSyndicationConfig{DryRun: true},
+	}
+}
+
+type Store struct {
+	db *sql.DB
+}
+
+func Open(dbPath string) (*Store, error) {
+	if dbPath == "" {
+		dbPath = "./data/focus-note.db"
+	}
+	if dbPath != ":memory:" {
+		if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+			return nil, fmt.Errorf("create db dir: %w", err)
+		}
+	}
+
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite: %w", err)
+	}
+	// Keep single writer/connection for modernc sqlite stability with WAL & BEGIN IMMEDIATE
+	db.SetMaxOpenConns(1)
+
+	pragmas := []string{
+		"PRAGMA journal_mode = WAL;",
+		"PRAGMA busy_timeout = 5000;",
+		"PRAGMA foreign_keys = ON;",
+	}
+	for _, p := range pragmas {
+		if _, err := db.Exec(p); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("exec pragma %q: %w", p, err)
+		}
+	}
+
+	schema := `
+	CREATE TABLE IF NOT EXISTS memos (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		content TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	);
+
+	CREATE TABLE IF NOT EXISTS todos (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		title TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'open',
+		remind_interval_min INTEGER NOT NULL DEFAULT 0,
+		next_remind_at INTEGER,
+		last_reminded_at INTEGER,
+		created_at INTEGER NOT NULL,
+		completed_at INTEGER
+	);
+
+	CREATE TABLE IF NOT EXISTS settings (
+		key TEXT PRIMARY KEY,
+		value TEXT NOT NULL
+	);
+
+	CREATE TABLE IF NOT EXISTS push_logs (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		todo_id INTEGER,
+		channel TEXT NOT NULL,
+		ok INTEGER NOT NULL,
+		detail TEXT,
+		created_at INTEGER NOT NULL
+	);
+
+	CREATE TABLE IF NOT EXISTS syndications (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		memo_id INTEGER NOT NULL REFERENCES memos(id) ON DELETE CASCADE,
+		platform TEXT NOT NULL,
+		status TEXT NOT NULL,
+		remote_url TEXT NOT NULL DEFAULT '',
+		error TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL,
+		UNIQUE(memo_id, platform)
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_todos_status_remind ON todos (status, next_remind_at);
+	CREATE INDEX IF NOT EXISTS idx_memos_created_at ON memos (created_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_push_logs_created_at ON push_logs (created_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_syndications_memo_id ON syndications (memo_id);
+	`
+	if _, err := db.Exec(schema); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("init schema: %w", err)
+	}
+
+	return &Store{db: db}, nil
+}
+
+func (s *Store) Close() error {
+	return s.db.Close()
+}
+
+func nowMs() int64 {
+	return time.Now().UnixMilli()
+}
+
+func (s *Store) listSyndicationsByMemoIDs(memoIDs []int64) (map[int64][]Syndication, error) {
+	result := make(map[int64][]Syndication)
+	if len(memoIDs) == 0 {
+		return result, nil
+	}
+	placeholders := make([]string, len(memoIDs))
+	args := make([]any, len(memoIDs))
+	for i, id := range memoIDs {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	query := fmt.Sprintf(
+		`SELECT id, memo_id, platform, status, remote_url, error, created_at, updated_at
+		 FROM syndications WHERE memo_id IN (%s) ORDER BY id ASC`,
+		strings.Join(placeholders, ","),
+	)
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var syn Syndication
+		if err := rows.Scan(
+			&syn.ID, &syn.MemoID, &syn.Platform, &syn.Status,
+			&syn.RemoteURL, &syn.Error, &syn.CreatedAt, &syn.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		result[syn.MemoID] = append(result[syn.MemoID], syn)
+	}
+	return result, rows.Err()
+}
+
+func (s *Store) ListMemos(q string, limit int) ([]Memo, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	trimmed := strings.TrimSpace(q)
+
+	var rows *sql.Rows
+	var err error
+	if trimmed != "" {
+		rows, err = s.db.Query(
+			`SELECT id, content, created_at, updated_at FROM memos
+			 WHERE content LIKE ? ORDER BY created_at DESC, id DESC LIMIT ?`,
+			"%"+trimmed+"%", limit,
+		)
+	} else {
+		rows, err = s.db.Query(
+			`SELECT id, content, created_at, updated_at FROM memos
+			 ORDER BY created_at DESC, id DESC LIMIT ?`,
+			limit,
+		)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	memos := make([]Memo, 0)
+	ids := make([]int64, 0)
+	for rows.Next() {
+		var m Memo
+		if err := rows.Scan(&m.ID, &m.Content, &m.CreatedAt, &m.UpdatedAt); err != nil {
+			return nil, err
+		}
+		m.Syndications = []Syndication{}
+		memos = append(memos, m)
+		ids = append(ids, m.ID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	synMap, err := s.listSyndicationsByMemoIDs(ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range memos {
+		if list, ok := synMap[memos[i].ID]; ok {
+			memos[i].Syndications = list
+		}
+	}
+	return memos, nil
+}
+
+func (s *Store) GetMemo(id int64) (*Memo, error) {
+	var m Memo
+	err := s.db.QueryRow(
+		`SELECT id, content, created_at, updated_at FROM memos WHERE id = ?`,
+		id,
+	).Scan(&m.ID, &m.Content, &m.CreatedAt, &m.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	m.Syndications = []Syndication{}
+	synMap, err := s.listSyndicationsByMemoIDs([]int64{m.ID})
+	if err != nil {
+		return nil, err
+	}
+	if list, ok := synMap[m.ID]; ok {
+		m.Syndications = list
+	}
+	return &m, nil
+}
+
+func (s *Store) CreateMemo(content string) (*Memo, error) {
+	text := strings.TrimSpace(content)
+	if text == "" {
+		return nil, fmt.Errorf("%w: memo content is required", ErrInvalid)
+	}
+	now := nowMs()
+	res, err := s.db.Exec(
+		`INSERT INTO memos (content, created_at, updated_at) VALUES (?, ?, ?)`,
+		text, now, now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	return s.GetMemo(id)
+}
+
+func (s *Store) UpdateMemo(id int64, content string) (*Memo, error) {
+	text := strings.TrimSpace(content)
+	if text == "" {
+		return nil, fmt.Errorf("%w: memo content is required", ErrInvalid)
+	}
+	now := nowMs()
+	res, err := s.db.Exec(
+		`UPDATE memos SET content = ?, updated_at = ? WHERE id = ?`,
+		text, now, id,
+	)
+	if err != nil {
+		return nil, err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetMemo(id)
+}
+
+func (s *Store) DeleteMemo(id int64) error {
+	res, err := s.db.Exec(`DELETE FROM memos WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) ExportMemosMarkdown() (string, error) {
+	memos, err := s.ListMemos("", 500)
+	if err != nil {
+		return "", err
+	}
+	if len(memos) == 0 {
+		return "# FocusNote 随手记\n\n_暂无记录_\n", nil
+	}
+	var b strings.Builder
+	b.WriteString("# FocusNote 随手记\n\n")
+	currentDay := ""
+	for _, m := range memos {
+		t := time.UnixMilli(m.CreatedAt).Local()
+		day := t.Format("2006-01-02")
+		hm := t.Format("15:04")
+		if day != currentDay {
+			currentDay = day
+			b.WriteString("## " + day + "\n\n")
+		}
+		b.WriteString("### " + hm + "\n\n" + m.Content + "\n\n")
+	}
+	return b.String(), nil
+}
+
+func (s *Store) UpsertSyndication(memoID int64, platform, status, remoteURL, errMsg string) (*Syndication, error) {
+	now := nowMs()
+	_, err := s.db.Exec(`
+		INSERT INTO syndications (memo_id, platform, status, remote_url, error, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(memo_id, platform) DO UPDATE SET
+			status = excluded.status,
+			remote_url = excluded.remote_url,
+			error = excluded.error,
+			updated_at = excluded.updated_at
+	`, memoID, platform, status, remoteURL, errMsg, now, now)
+	if err != nil {
+		return nil, err
+	}
+	var syn Syndication
+	err = s.db.QueryRow(`
+		SELECT id, memo_id, platform, status, remote_url, error, created_at, updated_at
+		FROM syndications WHERE memo_id = ? AND platform = ?
+	`, memoID, platform).Scan(
+		&syn.ID, &syn.MemoID, &syn.Platform, &syn.Status,
+		&syn.RemoteURL, &syn.Error, &syn.CreatedAt, &syn.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &syn, nil
+}
+
+func scanTodo(scanner interface{ Scan(dest ...any) error }) (*Todo, error) {
+	var t Todo
+	var nextRemind, lastReminded, completedAt sql.NullInt64
+	if err := scanner.Scan(
+		&t.ID, &t.Title, &t.Status, &t.RemindIntervalMin,
+		&nextRemind, &lastReminded, &t.CreatedAt, &completedAt,
+	); err != nil {
+		return nil, err
+	}
+	if nextRemind.Valid {
+		v := nextRemind.Int64
+		t.NextRemindAt = &v
+	}
+	if lastReminded.Valid {
+		v := lastReminded.Int64
+		t.LastRemindedAt = &v
+	}
+	if completedAt.Valid {
+		v := completedAt.Int64
+		t.CompletedAt = &v
+	}
+	return &t, nil
+}
+
+func (s *Store) ListTodos(includeDone bool) ([]Todo, error) {
+	query := `SELECT id, title, status, remind_interval_min, next_remind_at, last_reminded_at, created_at, completed_at
+		FROM todos WHERE status = 'open'
+		ORDER BY CASE WHEN next_remind_at IS NULL THEN 1 ELSE 0 END ASC, next_remind_at ASC, id DESC`
+	if includeDone {
+		query = `SELECT id, title, status, remind_interval_min, next_remind_at, last_reminded_at, created_at, completed_at
+			FROM todos
+			ORDER BY CASE WHEN status = 'open' THEN 0 ELSE 1 END ASC,
+			         CASE WHEN next_remind_at IS NULL THEN 1 ELSE 0 END ASC,
+			         next_remind_at ASC,
+			         completed_at DESC,
+			         id DESC`
+	}
+	rows, err := s.db.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]Todo, 0)
+	for rows.Next() {
+		t, err := scanTodo(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *t)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetTodo(id int64) (*Todo, error) {
+	row := s.db.QueryRow(
+		`SELECT id, title, status, remind_interval_min, next_remind_at, last_reminded_at, created_at, completed_at
+		 FROM todos WHERE id = ?`,
+		id,
+	)
+	t, err := scanTodo(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return t, err
+}
+
+func (s *Store) CreateTodo(title string, remindIntervalMin int, nextRemindAt *int64) (*Todo, error) {
+	cleanTitle := strings.TrimSpace(title)
+	if cleanTitle == "" {
+		return nil, fmt.Errorf("%w: todo title is required", ErrInvalid)
+	}
+	if remindIntervalMin < 0 {
+		remindIntervalMin = 0
+	}
+	now := nowMs()
+	var nextVal any
+	if nextRemindAt != nil {
+		nextVal = *nextRemindAt
+	} else if remindIntervalMin > 0 {
+		nextVal = now + int64(remindIntervalMin)*60000
+	}
+
+	res, err := s.db.Exec(
+		`INSERT INTO todos (title, status, remind_interval_min, next_remind_at, last_reminded_at, created_at, completed_at)
+		 VALUES (?, 'open', ?, ?, NULL, ?, NULL)`,
+		cleanTitle, remindIntervalMin, nextVal, now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	return s.GetTodo(id)
+}
+
+func (s *Store) UpdateTodo(id int64, title *string, remindIntervalMin *int, nextRemindAt *int64) (*Todo, error) {
+	existing, err := s.GetTodo(id)
+	if err != nil {
+		return nil, err
+	}
+	newTitle := existing.Title
+	if title != nil {
+		trimmed := strings.TrimSpace(*title)
+		if trimmed == "" {
+			return nil, fmt.Errorf("%w: todo title cannot be empty", ErrInvalid)
+		}
+		newTitle = trimmed
+	}
+	newInterval := existing.RemindIntervalMin
+	if remindIntervalMin != nil {
+		if *remindIntervalMin < 0 {
+			newInterval = 0
+		} else {
+			newInterval = *remindIntervalMin
+		}
+	}
+	newNext := existing.NextRemindAt
+	if nextRemindAt != nil {
+		v := *nextRemindAt
+		newNext = &v
+	} else if remindIntervalMin != nil {
+		if newInterval > 0 && existing.Status == "open" {
+			v := nowMs() + int64(newInterval)*60000
+			newNext = &v
+		} else {
+			newNext = nil
+		}
+	}
+
+	var nextArg any
+	if newNext != nil {
+		nextArg = *newNext
+	}
+	if _, err := s.db.Exec(
+		`UPDATE todos SET title = ?, remind_interval_min = ?, next_remind_at = ? WHERE id = ?`,
+		newTitle, newInterval, nextArg, id,
+	); err != nil {
+		return nil, err
+	}
+	return s.GetTodo(id)
+}
+
+func (s *Store) CompleteTodo(id int64) (*Todo, error) {
+	now := nowMs()
+	res, err := s.db.Exec(
+		`UPDATE todos SET status = 'done', completed_at = ?, next_remind_at = NULL WHERE id = ?`,
+		now, id,
+	)
+	if err != nil {
+		return nil, err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetTodo(id)
+}
+
+func (s *Store) ReopenTodo(id int64) (*Todo, error) {
+	existing, err := s.GetTodo(id)
+	if err != nil {
+		return nil, err
+	}
+	var nextArg any
+	if existing.RemindIntervalMin > 0 {
+		nextArg = nowMs() + int64(existing.RemindIntervalMin)*60000
+	}
+	if _, err := s.db.Exec(
+		`UPDATE todos SET status = 'open', completed_at = NULL, next_remind_at = ? WHERE id = ?`,
+		nextArg, id,
+	); err != nil {
+		return nil, err
+	}
+	return s.GetTodo(id)
+}
+
+func (s *Store) SnoozeTodo(id int64, minutes int) (*Todo, error) {
+	if _, err := s.GetTodo(id); err != nil {
+		return nil, err
+	}
+	if minutes <= 0 {
+		minutes = 15
+	}
+	nextAt := nowMs() + int64(minutes)*60000
+	if _, err := s.db.Exec(
+		`UPDATE todos SET status = 'open', completed_at = NULL, next_remind_at = ? WHERE id = ?`,
+		nextAt, id,
+	); err != nil {
+		return nil, err
+	}
+	return s.GetTodo(id)
+}
+
+func (s *Store) DeleteTodo(id int64) error {
+	res, err := s.db.Exec(`DELETE FROM todos WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ClaimDueTodos atomically selects due open TODOs inside BEGIN IMMEDIATE and advances next_remind_at
+// so a reminder never double-fires across ticks or nodes.
+func (s *Store) ClaimDueTodos(now int64) ([]Todo, error) {
+	if _, err := s.db.Exec(`BEGIN IMMEDIATE`); err != nil {
+		return nil, err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = s.db.Exec(`ROLLBACK`)
+		}
+	}()
+
+	rows, err := s.db.Query(
+		`SELECT id, title, status, remind_interval_min, next_remind_at, last_reminded_at, created_at, completed_at
+		 FROM todos
+		 WHERE status = 'open' AND next_remind_at IS NOT NULL AND next_remind_at <= ?
+		 ORDER BY next_remind_at ASC, id ASC`,
+		now,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	due := make([]Todo, 0)
+	for rows.Next() {
+		t, err := scanTodo(rows)
+		if err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		due = append(due, *t)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	_ = rows.Close()
+
+	for i := range due {
+		var nextPtr *int64
+		var nextArg any
+		if due[i].RemindIntervalMin > 0 {
+			v := now + int64(due[i].RemindIntervalMin)*60000
+			nextPtr = &v
+			nextArg = v
+		}
+		if _, err := s.db.Exec(
+			`UPDATE todos SET last_reminded_at = ?, next_remind_at = ? WHERE id = ?`,
+			now, nextArg, due[i].ID,
+		); err != nil {
+			return nil, err
+		}
+		last := now
+		due[i].LastRemindedAt = &last
+		due[i].NextRemindAt = nextPtr
+	}
+
+	if _, err := s.db.Exec(`COMMIT`); err != nil {
+		return nil, err
+	}
+	committed = true
+	return due, nil
+}
+
+func (s *Store) GetChannelsConfig() (ChannelsConfig, error) {
+	var cfg ChannelsConfig
+	var raw string
+	err := s.db.QueryRow(`SELECT value FROM settings WHERE key = 'channels_config'`).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return cfg, nil
+	}
+	if err != nil {
+		return cfg, err
+	}
+	_ = json.Unmarshal([]byte(raw), &cfg)
+	return cfg, nil
+}
+
+func (s *Store) SaveChannelsConfig(cfg ChannelsConfig) (ChannelsConfig, error) {
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return cfg, err
+	}
+	_, err = s.db.Exec(`
+		INSERT INTO settings (key, value) VALUES ('channels_config', ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value
+	`, string(b))
+	return cfg, err
+}
+
+func (s *Store) GetSyndicationConfig() (SyndicationConfig, error) {
+	cfg := DefaultSyndicationConfig()
+	var raw string
+	err := s.db.QueryRow(`SELECT value FROM settings WHERE key = 'syndication_config'`).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return cfg, nil
+	}
+	if err != nil {
+		return cfg, err
+	}
+	_ = json.Unmarshal([]byte(raw), &cfg)
+	return cfg, nil
+}
+
+func (s *Store) SaveSyndicationConfig(cfg SyndicationConfig) (SyndicationConfig, error) {
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return cfg, err
+	}
+	_, err = s.db.Exec(`
+		INSERT INTO settings (key, value) VALUES ('syndication_config', ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value
+	`, string(b))
+	return cfg, err
+}
+
+func (s *Store) AddPushLog(todoID *int64, channel string, ok bool, detail string) (PushLog, error) {
+	now := nowMs()
+	if len(detail) > 500 {
+		detail = detail[:500]
+	}
+	okInt := 0
+	if ok {
+		okInt = 1
+	}
+	var todoArg any
+	if todoID != nil {
+		todoArg = *todoID
+	}
+	res, err := s.db.Exec(
+		`INSERT INTO push_logs (todo_id, channel, ok, detail, created_at) VALUES (?, ?, ?, ?, ?)`,
+		todoArg, channel, okInt, detail, now,
+	)
+	if err != nil {
+		return PushLog{}, err
+	}
+	id, _ := res.LastInsertId()
+	return PushLog{
+		ID:        id,
+		TodoID:    todoID,
+		Channel:   channel,
+		Ok:        okInt,
+		Detail:    detail,
+		CreatedAt: now,
+	}, nil
+}
+
+func (s *Store) ListPushLogs(limit int) ([]PushLog, error) {
+	if limit <= 0 {
+		limit = 30
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	rows, err := s.db.Query(
+		`SELECT id, todo_id, channel, ok, COALESCE(detail, ''), created_at
+		 FROM push_logs ORDER BY id DESC LIMIT ?`,
+		limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]PushLog, 0)
+	for rows.Next() {
+		var l PushLog
+		var todoID sql.NullInt64
+		if err := rows.Scan(&l.ID, &todoID, &l.Channel, &l.Ok, &l.Detail, &l.CreatedAt); err != nil {
+			return nil, err
+		}
+		if todoID.Valid {
+			v := todoID.Int64
+			l.TodoID = &v
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}

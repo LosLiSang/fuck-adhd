@@ -1,0 +1,312 @@
+import React, { useEffect, useRef, useState } from 'react';
+import type { Memo, Syndication } from '../types';
+
+interface MemoPanelProps {
+  memos: Memo[];
+  searchQuery: string;
+  onSearchChange: (q: string) => void;
+  onCreate: (content: string) => Promise<void>;
+  onUpdate: (id: number, content: string) => Promise<void>;
+  onDelete: (id: number) => Promise<void>;
+  onOpenSyndicate: (memo: Memo) => void;
+}
+
+const PLATFORM_LABEL: Record<string, string> = {
+  x: 'X',
+  bilibili: 'B站',
+  netease: '网易云',
+};
+
+function formatTimestamp(ms: number) {
+  const d = new Date(ms);
+  const now = new Date();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  if (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  ) {
+    return `今天 ${hh}:${mm}`;
+  }
+  const y = new Date(now);
+  y.setDate(now.getDate() - 1);
+  if (
+    d.getFullYear() === y.getFullYear() &&
+    d.getMonth() === y.getMonth() &&
+    d.getDate() === y.getDate()
+  ) {
+    return `昨天 ${hh}:${mm}`;
+  }
+  return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
+}
+
+function renderContentWithTags(content: string, onSelectTag: (tag: string) => void) {
+  const parts = content.split(/(#[\p{L}\p{N}_-]+)/gu);
+  return parts.map((part, idx) => {
+    if (/^#[\p{L}\p{N}_-]+$/u.test(part)) {
+      return (
+        <button
+          key={idx}
+          type="button"
+          onClick={() => onSelectTag(part)}
+          className="inline-block bg-[var(--color-electric-cyan)] text-black border-2 border-[var(--color-ink)] px-1.5 py-0 mx-0.5 text-xs font-bold cursor-pointer hover:bg-[var(--color-acid-lime)]"
+        >
+          {part}
+        </button>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
+function renderSyndicationBadge(syn: Syndication) {
+  const name = PLATFORM_LABEL[syn.platform] || syn.platform.toUpperCase();
+  const isOk = syn.status === 'published' || syn.status === 'mock_published';
+  const badgeText =
+    syn.status === 'published'
+      ? `${name} ✓`
+      : syn.status === 'mock_published'
+        ? `${name} 模拟✓`
+        : syn.status === 'not_configured'
+          ? `${name} 未配置`
+          : `${name} ✗`;
+  const cls =
+    syn.status === 'published'
+      ? 'bg-[var(--color-acid-lime)] text-black'
+      : syn.status === 'mock_published'
+        ? 'bg-[var(--color-electric-cyan)] text-black'
+        : syn.status === 'failed'
+          ? 'bg-[var(--color-hot-pink)] text-white'
+          : 'bg-[var(--color-slab)] text-[var(--color-ink)]';
+
+  if (isOk && syn.remote_url && !syn.remote_url.includes('example.invalid')) {
+    return (
+      <a
+        key={syn.id}
+        href={syn.remote_url}
+        target="_blank"
+        rel="noreferrer"
+        className={`inline-block border-2 border-[var(--color-ink)] px-1.5 py-0.5 text-[11px] font-bold no-underline ${cls}`}
+      >
+        {badgeText} ↗
+      </a>
+    );
+  }
+  return (
+    <span
+      key={syn.id}
+      title={syn.error || syn.remote_url || ''}
+      className={`inline-block border-2 border-[var(--color-ink)] px-1.5 py-0.5 text-[11px] font-bold ${cls}`}
+    >
+      {badgeText}
+    </span>
+  );
+}
+
+export function MemoPanel({
+  memos,
+  searchQuery,
+  onSearchChange,
+  onCreate,
+  onUpdate,
+  onDelete,
+  onOpenSyndicate,
+}: MemoPanelProps) {
+  const [draft, setDraft] = useState('');
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editText, setEditText] = useState('');
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (window.matchMedia('(pointer: fine)').matches) {
+      composerRef.current?.focus({ preventScroll: true });
+    }
+  }, []);
+
+  const autoResize = (el: HTMLTextAreaElement | null) => {
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(340, Math.max(92, el.scrollHeight))}px`;
+  };
+
+  const handleSaveNew = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = draft.trim();
+    if (!clean) return;
+    await onCreate(clean);
+    setDraft('');
+    if (composerRef.current) {
+      composerRef.current.style.height = '92px';
+    }
+  };
+
+  return (
+    <section className="nb-panel p-4 md:p-5 min-w-0" aria-labelledby="memoHeading">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <span className="nb-label">02 / STREAM</span>
+        <div className="relative flex items-center w-full sm:w-auto">
+          <input
+            type="search"
+            aria-label="搜索随手记"
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="搜正文或 #标签…"
+            className="nb-input w-full sm:w-[220px] px-2.5 py-1 pr-7 text-xs"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => onSearchChange('')}
+              aria-label="清除筛选"
+              className="absolute right-1.5 bg-[var(--color-ink)] text-[var(--color-on-ink)] w-4 h-4 text-[10px] font-bold border-0 cursor-pointer"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2.5 pb-3 mb-4 border-b-[3px] border-[var(--color-ink)]">
+        <h2 id="memoHeading" className="nb-heading text-2xl md:text-[28px] leading-none m-0">
+          随手记
+        </h2>
+        <span className="inline-flex items-center justify-center min-w-[30px] px-2 py-0.5 bg-[var(--color-electric-cyan)] text-black border-2 border-[var(--color-ink)] text-xs font-bold">
+          {memos.length}
+        </span>
+      </div>
+
+      <form
+        onSubmit={handleSaveNew}
+        className="flex flex-col gap-2.5 mb-5 p-3.5 bg-[var(--color-slab)] border-2 border-[var(--color-ink)]"
+      >
+        <textarea
+          ref={composerRef}
+          aria-label="随手记内容"
+          rows={3}
+          value={draft}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            autoResize(e.target);
+          }}
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+              e.preventDefault();
+              handleSaveNew(e);
+            }
+          }}
+          placeholder="想到什么写什么，打开即写… 支持 #标签，Ctrl+Enter 秒存。"
+          className="nb-input w-full p-3 text-sm resize-none min-h-[92px] overflow-hidden"
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-bold tracking-wider hidden sm:inline">
+            TAG: #想法 · CTRL+ENTER 保存 · 写完可一键分发 B站 / X / 网易云
+          </span>
+          <button type="submit" className="nb-btn nb-btn-ink px-4 py-2 text-xs ml-auto">
+            存下这条 ↗
+          </button>
+        </div>
+      </form>
+
+      <div className="flex items-center justify-between px-2.5 py-1.5 mb-3 bg-[var(--color-ink)] text-[var(--color-on-ink)] text-[11px] font-bold tracking-widest uppercase">
+        <span>CHRONO LOG</span>
+        <span>POSSE READY</span>
+      </div>
+
+      <div className="flex flex-col gap-3.5">
+        {memos.length === 0 ? (
+          <div className="border-2 border-dashed border-[var(--color-ink)] bg-[var(--color-slab)] p-4 text-xs font-bold">
+            {searchQuery ? '没有匹配的随手记。' : '写下第一句碎碎念，Ctrl+Enter 直接落库。'}
+          </div>
+        ) : (
+          memos.map((m) => (
+            <article key={m.id} className="nb-card nb-memo-card p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2.5 border-b-2 border-[var(--color-ink)]">
+                <span className="bg-[var(--color-ink)] text-[var(--color-on-ink)] px-2 py-0.5 text-[11px] font-bold tracking-wider">
+                  {formatTimestamp(m.created_at)}
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onOpenSyndicate(m)}
+                    className="nb-btn px-2 py-1 text-[11px] !bg-[var(--color-acid-lime)] !text-black hover:!bg-[var(--color-electric-cyan)]"
+                  >
+                    分发 ↗
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingId(m.id);
+                      setEditText(m.content);
+                    }}
+                    className="nb-btn px-2 py-1 text-[11px]"
+                  >
+                    编辑
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDelete(m.id)}
+                    className="nb-btn px-2 py-1 text-[11px] hover:!bg-[var(--color-hot-pink)] hover:!text-white"
+                  >
+                    删
+                  </button>
+                </div>
+              </div>
+
+              {editingId === m.id ? (
+                <div className="flex flex-col gap-2">
+                  <textarea
+                    aria-label="编辑随手记"
+                    value={editText}
+                    onChange={(e) => setEditText(e.target.value)}
+                    onKeyDown={async (e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                        e.preventDefault();
+                        if (editText.trim()) {
+                          await onUpdate(m.id, editText.trim());
+                          setEditingId(null);
+                        }
+                      }
+                    }}
+                    className="nb-input w-full p-2.5 text-sm min-h-[82px]"
+                    autoFocus
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(null)}
+                      className="nb-btn px-3 py-1 text-xs"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!editText.trim()) return;
+                        await onUpdate(m.id, editText.trim());
+                        setEditingId(null);
+                      }}
+                      className="nb-btn nb-btn-primary px-3 py-1 text-xs"
+                    >
+                      保存
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+                  {renderContentWithTags(m.content, onSearchChange)}
+                </div>
+              )}
+
+              {m.syndications && m.syndications.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mt-3 pt-2.5 border-t-2 border-[var(--color-ink)]">
+                  {m.syndications.map(renderSyndicationBadge)}
+                </div>
+              )}
+            </article>
+          ))
+        )}
+      </div>
+    </section>
+  );
+}

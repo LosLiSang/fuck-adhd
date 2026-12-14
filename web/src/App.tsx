@@ -1,0 +1,455 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, UnauthorizedError } from './api';
+import { AuthModal } from './components/AuthModal';
+import { MemoPanel } from './components/MemoPanel';
+import { SettingsModal } from './components/SettingsModal';
+import { SyndicateModal } from './components/SyndicateModal';
+import { TodoPanel } from './components/TodoPanel';
+import type { Memo, ReminderEvent, Todo } from './types';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+export default function App() {
+  const [todos, setTodos] = useState<Todo[]>([]);
+  const [memos, setMemos] = useState<Memo[]>([]);
+  const [includeDone, setIncludeDone] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [sseOnline, setSseOnline] = useState(false);
+  const [authRequired, setAuthRequired] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [syndicateTarget, setSyndicateTarget] = useState<Memo | null>(null);
+  const [activeAlert, setActiveAlert] = useState<ReminderEvent | null>(null);
+  const [toast, setToast] = useState('');
+  const [soundEnabled, setSoundEnabled] = useState(
+    () => localStorage.getItem('fn_sound') !== '0'
+  );
+  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
+    localStorage.getItem('fn_theme_nb') === 'dark' ? 'dark' : 'light'
+  );
+  const [notifyPerm, setNotifyPerm] = useState<NotificationPermission>(() =>
+    'Notification' in window ? Notification.permission : 'denied'
+  );
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  const interactedRef = useRef(false);
+  const toastTimerRef = useRef<number | undefined>(undefined);
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(''), 2200);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('fn_theme_nb', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#0a0a0a' : '#ffffff');
+  }, [theme]);
+
+  useEffect(() => {
+    const mark = () => {
+      interactedRef.current = true;
+    };
+    window.addEventListener('click', mark, { once: true, passive: true });
+    window.addEventListener('keydown', mark, { once: true, passive: true });
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+    };
+  }, []);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const loadTodos = useCallback(async (done = includeDone) => {
+    try {
+      const res = await api.listTodos(done);
+      setTodos(res.todos || []);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) setAuthRequired(true);
+    }
+  }, [includeDone]);
+
+  const loadMemos = useCallback(async (q = searchQuery) => {
+    try {
+      const res = await api.listMemos(q);
+      setMemos(res.memos || []);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) setAuthRequired(true);
+    }
+  }, [searchQuery]);
+
+  const playChime = useCallback(() => {
+    if (!soundEnabledRef.current || !interactedRef.current) return;
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      [587.33, 880].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const start = ctx.currentTime + idx * 0.14;
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.exponentialRampToValueAtTime(0.08, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.25);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.26);
+      });
+    } catch {
+      // ignore audio restriction
+    }
+  }, []);
+
+  const triggerBrowserNotification = useCallback((title: string, body: string, todoId?: number | null) => {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    try {
+      const n = new Notification(title, {
+        body,
+        icon: '/icon-192.png',
+        tag: todoId ? `focus-todo-${todoId}` : 'focus-note-test',
+      });
+      n.onclick = () => {
+        window.focus();
+        n.close();
+      };
+    } catch {
+      navigator.serviceWorker?.ready
+        .then((reg) =>
+          reg.showNotification(title, {
+            body,
+            icon: '/icon-192.png',
+            tag: todoId ? `focus-todo-${todoId}` : 'focus-note-test',
+          })
+        )
+        .catch(() => {});
+    }
+  }, []);
+
+  const connectSSE = useCallback(() => {
+    const es = new EventSource('/api/events');
+    es.onopen = () => setSseOnline(true);
+    es.onerror = () => setSseOnline(false);
+    es.onmessage = (msg) => {
+      try {
+        const evt = JSON.parse(msg.data) as ReminderEvent;
+        if (evt.type === 'reminder') {
+          setActiveAlert(evt);
+          triggerBrowserNotification(evt.title || '提醒', evt.body || '', evt.todoId);
+          playChime();
+          loadTodos().catch(() => {});
+        }
+      } catch {
+        // ignore malformed event
+      }
+    };
+    return es;
+  }, [loadTodos, playChime, triggerBrowserNotification]);
+
+  const initSession = useCallback(async () => {
+    await Promise.all([loadTodos(), loadMemos()]);
+  }, [loadMemos, loadTodos]);
+
+  useEffect(() => {
+    let es: EventSource | null = null;
+    api
+      .health()
+      .then(async (h) => {
+        if (h.authRequired && !h.authorized) {
+          setAuthRequired(true);
+          return;
+        }
+        await initSession();
+        es = connectSSE();
+      })
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : '初始化失败');
+      });
+    return () => {
+      es?.close();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      if (!authRequired) loadMemos(searchQuery);
+    }, 180);
+    return () => window.clearTimeout(t);
+  }, [searchQuery, authRequired, loadMemos]);
+
+  const openTodoCount = todos.filter((t) => t.status === 'open').length;
+  const clockStr = new Date(nowMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  return (
+    <div className="max-w-[1280px] mx-auto px-2.5 sm:px-4 pt-3 pb-16">
+      {/* Top Brutal Status Strip */}
+      <div className="flex flex-wrap items-center gap-2.5 bg-[var(--color-ink)] text-[var(--color-on-ink)] border-[3px] border-[var(--color-ink)] px-3.5 py-2 mb-4 text-xs font-bold tracking-widest uppercase">
+        <div className="inline-flex items-center gap-2">
+          <span
+            className={`w-2.5 h-2.5 inline-block border-2 border-[var(--color-on-ink)] ${
+              sseOnline ? 'bg-[var(--color-acid-lime)]' : 'bg-[var(--color-hot-pink)]'
+            }`}
+          />
+          <span>{sseOnline ? 'SSE // LIVE' : 'SSE // OFFLINE'}</span>
+        </div>
+        <span className="w-1.5 h-1.5 bg-[var(--color-acid-lime)] inline-block" aria-hidden="true" />
+        <span>TODO // {openTodoCount}</span>
+        <span className="w-1.5 h-1.5 bg-[var(--color-acid-lime)] inline-block" aria-hidden="true" />
+        <span>MEMO // {memos.length}</span>
+        <span className="ml-auto hidden sm:inline">{clockStr}</span>
+      </div>
+
+      {/* Header */}
+      <header className="nb-panel px-4 py-3.5 mb-6 flex flex-wrap items-center justify-between gap-3.5">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="inline-flex items-center justify-center w-10 h-10 bg-[var(--color-ink)] text-[var(--color-acid-lime)] border-2 border-[var(--color-ink)] nb-heading text-lg shrink-0">
+            FN
+          </span>
+          <div className="flex flex-col min-w-0">
+            <span className="nb-heading text-2xl leading-none">FOCUSNOTE</span>
+            <span className="text-[11px] font-bold tracking-widest uppercase hidden sm:inline mt-1">
+              GO + REACT PWA · POSSE READY
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={!('Notification' in window)}
+            onClick={async () => {
+              if (!('Notification' in window)) return;
+              const perm = await Notification.requestPermission();
+              setNotifyPerm(perm);
+              if (perm === 'granted') {
+                triggerBrowserNotification('FocusNote 通知已就绪', '到期提醒会直接弹在这里。');
+              }
+            }}
+            className={`nb-btn px-2.5 py-1.5 text-xs ${
+              notifyPerm === 'granted' ? '!bg-[var(--color-electric-cyan)] !text-black' : ''
+            }`}
+          >
+            {notifyPerm === 'granted' ? '通知已开' : notifyPerm === 'denied' ? '通知被拒' : '开启通知'}
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={soundEnabled}
+            onClick={() => {
+              const next = !soundEnabled;
+              setSoundEnabled(next);
+              localStorage.setItem('fn_sound', next ? '1' : '0');
+            }}
+            className={`nb-btn px-2.5 py-1.5 text-xs ${
+              soundEnabled ? '!bg-[var(--color-electric-cyan)] !text-black' : ''
+            }`}
+          >
+            {soundEnabled ? '提示音开' : '提示音关'}
+          </button>
+
+          {installPrompt && (
+            <button
+              type="button"
+              onClick={async () => {
+                await installPrompt.prompt();
+                await installPrompt.userChoice;
+                setInstallPrompt(null);
+              }}
+              className="nb-btn nb-btn-primary px-2.5 py-1.5 text-xs"
+            >
+              安装应用
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+            className="nb-btn px-2.5 py-1.5 text-xs"
+          >
+            {theme === 'light' ? '暗黑' : '白纸'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="nb-btn px-2.5 py-1.5 text-xs"
+          >
+            推送设置
+          </button>
+
+          <a
+            href="/api/memos/export.md"
+            download="focus-note-memos.md"
+            className="nb-btn px-2.5 py-1.5 text-xs no-underline inline-flex items-center"
+          >
+            导出 MD
+          </a>
+        </div>
+      </header>
+
+      {/* Active Reminder Banner */}
+      {activeAlert && (
+        <section
+          aria-live="assertive"
+          className="bg-[var(--color-tangerine)] text-black border-[3px] border-[var(--color-ink)] shadow-[var(--shadow-lg)] p-4 mb-6 flex flex-wrap items-center justify-between gap-3.5"
+        >
+          <div className="flex items-start gap-3 flex-1 min-w-[240px]">
+            <span className="bg-[var(--color-ink)] text-[var(--color-on-ink)] border-2 border-[var(--color-ink)] px-2 py-1 text-xs font-bold tracking-widest shrink-0">
+              ALERT
+            </span>
+            <div>
+              <div className="nb-heading text-xl leading-tight">{activeAlert.title || '提醒'}</div>
+              <div className="text-xs font-bold mt-1">{activeAlert.body}</div>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {activeAlert.todoId && (
+              <>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await api.completeTodo(activeAlert.todoId!);
+                    setActiveAlert(null);
+                    showToast('已标记完成');
+                    await loadTodos();
+                  }}
+                  className="nb-btn nb-btn-primary px-3 py-1.5 text-xs"
+                >
+                  搞定了
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await api.snoozeTodo(activeAlert.todoId!, 15);
+                    setActiveAlert(null);
+                    showToast('已延后 15 分钟');
+                    await loadTodos();
+                  }}
+                  className="nb-btn px-3 py-1.5 text-xs"
+                >
+                  15分钟后再戳我
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setActiveAlert(null)}
+              className="nb-btn px-3 py-1.5 text-xs"
+            >
+              关闭
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Main Responsive Grid */}
+      <main className="grid grid-cols-1 min-[860px]:grid-cols-[390px_minmax(0,1fr)] gap-6 items-start">
+        <TodoPanel
+          todos={todos}
+          nowMs={nowMs}
+          includeDone={includeDone}
+          onToggleDone={async () => {
+            const next = !includeDone;
+            setIncludeDone(next);
+            await loadTodos(next);
+          }}
+          onAdd={async (title, interval) => {
+            await api.createTodo(title, interval);
+            await loadTodos();
+            showToast('已挂到眼前的事');
+          }}
+          onDone={async (id) => {
+            await api.completeTodo(id);
+            await loadTodos();
+          }}
+          onReopen={async (id) => {
+            await api.reopenTodo(id);
+            await loadTodos();
+          }}
+          onSnooze={async (id) => {
+            await api.snoozeTodo(id, 15);
+            await loadTodos();
+            showToast('已推迟 15 分钟');
+          }}
+          onPoke={async (id) => {
+            await api.remindNow(id);
+            showToast('已发送多端提醒');
+          }}
+          onDelete={async (id) => {
+            await api.deleteTodo(id);
+            await loadTodos();
+          }}
+        />
+
+        <MemoPanel
+          memos={memos}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onCreate={async (content) => {
+            await api.createMemo(content);
+            await loadMemos();
+            showToast('已存');
+          }}
+          onUpdate={async (id, content) => {
+            await api.updateMemo(id, content);
+            await loadMemos();
+            showToast('已更新');
+          }}
+          onDelete={async (id) => {
+            await api.deleteMemo(id);
+            await loadMemos();
+          }}
+          onOpenSyndicate={(m) => setSyndicateTarget(m)}
+        />
+      </main>
+
+      <SyndicateModal
+        memo={syndicateTarget}
+        onClose={() => setSyndicateTarget(null)}
+        onSyndicate={async (memoId, platforms) => {
+          await api.syndicateMemo(memoId, platforms);
+          await loadMemos();
+          showToast('已提交社交分发');
+        }}
+      />
+
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+
+      <AuthModal
+        open={authRequired}
+        onUnlocked={async () => {
+          setAuthRequired(false);
+          await initSession();
+          connectSSE();
+        }}
+      />
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 bg-[var(--color-acid-lime)] text-black border-[3px] border-[var(--color-ink)] shadow-[var(--shadow-sm)] px-4 py-2 text-xs font-bold tracking-wider uppercase z-50"
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

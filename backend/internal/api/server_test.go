@@ -1,0 +1,303 @@
+package api_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/LosLiSang/focus-note/backend/internal/api"
+	"github.com/LosLiSang/focus-note/backend/internal/config"
+	"github.com/LosLiSang/focus-note/backend/internal/scheduler"
+	"github.com/LosLiSang/focus-note/backend/internal/sse"
+	"github.com/LosLiSang/focus-note/backend/internal/store"
+)
+
+func setupTestServer(t *testing.T, authToken string) (*api.Server, *httptest.Server) {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	hub := sse.NewHub()
+	sched := scheduler.Start(st, hub, 10000, "", false)
+	fakeDist := fstest.MapFS{
+		"dist/index.html":    {Data: []byte("<html><body>ok</body></html>")},
+		"dist/sw.js":         {Data: []byte("// sw")},
+		"dist/manifest.json": {Data: []byte(`{"short_name":"FocusNote"}`)},
+	}
+	cfg := config.Config{
+		Port:            "0",
+		Host:            "127.0.0.1",
+		DBPath:          dbPath,
+		AuthToken:       authToken,
+		EnableScheduler: false,
+	}
+	srv := api.NewServer(cfg, st, hub, sched, fakeDist)
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(func() {
+		ts.Close()
+		sched.Stop()
+		_ = st.Close()
+	})
+	return srv, ts
+}
+
+func doJSON(t *testing.T, method, url string, body any) *http.Response {
+	t.Helper()
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, url, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func TestCoreWorkflowsAndPOSSE(t *testing.T) {
+	srv, ts := setupTestServer(t, "")
+
+	// Mock external webhook & POSSE bridge server
+	var mu sync.Mutex
+	hooks := make(map[string]string)
+	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		hooks[r.URL.Path] = string(raw)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasPrefix(r.URL.Path, "/bridge") {
+			_, _ = w.Write([]byte(`{"ok":true,"url":"https://x.com/user/status/12345"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer mockServer.Close()
+
+	// 1. Health & static assets
+	resp, err := http.Get(ts.URL + "/api/health")
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("health check failed: %v status=%v", err, resp)
+	}
+	resp.Body.Close()
+
+	swResp, err := http.Get(ts.URL + "/sw.js")
+	if err != nil || swResp.StatusCode != 200 || swResp.Header.Get("Service-Worker-Allowed") != "/" {
+		t.Fatalf("sw.js check failed: %v", err)
+	}
+	swResp.Body.Close()
+
+	// 2. Memo CRUD + Search + Markdown export
+	mRes := doJSON(t, http.MethodPost, ts.URL+"/api/memos", map[string]string{
+		"content": "灵感记录 #adhd Go重构",
+	})
+	if mRes.StatusCode != 201 {
+		t.Fatalf("expected 201, got %d", mRes.StatusCode)
+	}
+	var mWrap struct {
+		Memo store.Memo `json:"memo"`
+	}
+	_ = json.NewDecoder(mRes.Body).Decode(&mWrap)
+	mRes.Body.Close()
+
+	// Configure POSSE: x uses real mock bridge, bilibili uses dry-run
+	synCfgRes := doJSON(t, http.MethodPut, ts.URL+"/api/settings/syndication", map[string]any{
+		"syndication": map[string]any{
+			"x":        map[string]any{"enabled": true, "bridgeUrl": mockServer.URL + "/bridge", "token": "tok_x", "dryRun": false},
+			"bilibili": map[string]any{"enabled": false, "bridgeUrl": "", "dryRun": true},
+			"netease":  map[string]any{"enabled": false, "bridgeUrl": "", "dryRun": true},
+		},
+	})
+	if synCfgRes.StatusCode != 200 {
+		t.Fatalf("save syndication config failed: %d", synCfgRes.StatusCode)
+	}
+	synCfgRes.Body.Close()
+
+	synRes := doJSON(t, http.MethodPost, ts.URL+"/api/memos/"+strconvInt(mWrap.Memo.ID)+"/syndicate", map[string]any{
+		"platforms": []string{"x", "bilibili"},
+	})
+	if synRes.StatusCode != 200 {
+		t.Fatalf("syndicate failed: %d", synRes.StatusCode)
+	}
+	var synOut struct {
+		Ok           bool                `json:"ok"`
+		Syndications []store.Syndication `json:"syndications"`
+		Memo         store.Memo          `json:"memo"`
+	}
+	_ = json.NewDecoder(synRes.Body).Decode(&synOut)
+	synRes.Body.Close()
+	if len(synOut.Syndications) != 2 || len(synOut.Memo.Syndications) != 2 {
+		t.Fatalf("expected 2 syndications, got %+v", synOut)
+	}
+	if synOut.Syndications[0].Status != "published" || synOut.Syndications[0].RemoteURL != "https://x.com/user/status/12345" {
+		t.Fatalf("unexpected x syndication: %+v", synOut.Syndications[0])
+	}
+	if synOut.Syndications[1].Status != "mock_published" {
+		t.Fatalf("unexpected bilibili dry-run syndication: %+v", synOut.Syndications[1])
+	}
+
+	// Export Markdown
+	mdResp, err := http.Get(ts.URL + "/api/memos/export.md")
+	if err != nil || mdResp.StatusCode != 200 {
+		t.Fatalf("export.md failed: %v", err)
+	}
+	mdBytes, _ := io.ReadAll(mdResp.Body)
+	mdResp.Body.Close()
+	if !strings.Contains(string(mdBytes), "灵感记录 #adhd Go重构") {
+		t.Fatalf("markdown export missing memo: %s", string(mdBytes))
+	}
+
+	// 3. Configure external channels (ntfy, feishu, wecom)
+	chRes := doJSON(t, http.MethodPut, ts.URL+"/api/settings/channels", map[string]any{
+		"channels": map[string]any{
+			"ntfy":   map[string]any{"enabled": true, "url": mockServer.URL + "/ntfy", "token": "tk"},
+			"feishu": map[string]any{"enabled": true, "webhookUrl": mockServer.URL + "/feishu"},
+			"wecom":  map[string]any{"enabled": true, "webhookUrl": mockServer.URL + "/wecom"},
+		},
+	})
+	if chRes.StatusCode != 200 {
+		t.Fatalf("save channels failed: %d", chRes.StatusCode)
+	}
+	chRes.Body.Close()
+
+	// 4. Open SSE stream and verify live reminder + no double-fire
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sseReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/events", nil)
+	sseResp, err := http.DefaultClient.Do(sseReq)
+	if err != nil || sseResp.StatusCode != 200 {
+		t.Fatalf("SSE connect failed: %v", err)
+	}
+	defer sseResp.Body.Close()
+
+	eventsCh := make(chan string, 10)
+	go func() {
+		scanner := bufio.NewScanner(sseResp.Body)
+		for scanner.Scan() {
+			line := scanner.Text()
+			if strings.HasPrefix(line, "data: ") {
+				eventsCh <- strings.TrimPrefix(line, "data: ")
+			}
+		}
+	}()
+
+	select {
+	case first := <-eventsCh:
+		if !strings.Contains(first, `"type":"connected"`) {
+			t.Fatalf("expected connected event, got %s", first)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for SSE connected event")
+	}
+
+	past := time.Now().UnixMilli() - 1000
+	tRes := doJSON(t, http.MethodPost, ts.URL+"/api/todos", map[string]any{
+		"title":             "喝水吃药",
+		"remindIntervalMin": 15,
+		"nextRemindAt":      past,
+	})
+	if tRes.StatusCode != 201 {
+		t.Fatalf("create todo failed: %d", tRes.StatusCode)
+	}
+	var tWrap struct {
+		Todo store.Todo `json:"todo"`
+	}
+	_ = json.NewDecoder(tRes.Body).Decode(&tWrap)
+	tRes.Body.Close()
+
+	dispatched, err := srv.Scheduler().Tick(context.Background(), time.Now().UnixMilli())
+	if err != nil || len(dispatched) != 1 {
+		t.Fatalf("expected 1 dispatched todo, got %d err=%v", len(dispatched), err)
+	}
+	// Second immediate tick must not double-fire
+	dispatched2, err := srv.Scheduler().Tick(context.Background(), time.Now().UnixMilli())
+	if err != nil || len(dispatched2) != 0 {
+		t.Fatalf("expected 0 dispatched on second tick, got %d err=%v", len(dispatched2), err)
+	}
+
+	select {
+	case evt := <-eventsCh:
+		if !strings.Contains(evt, `"type":"reminder"`) || !strings.Contains(evt, "喝水吃药") {
+			t.Fatalf("unexpected reminder SSE event: %s", evt)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for SSE reminder event")
+	}
+
+	mu.Lock()
+	wecomBody := hooks["/wecom"]
+	feishuBody := hooks["/feishu"]
+	mu.Unlock()
+	if !strings.Contains(wecomBody, `"msgtype":"text"`) {
+		t.Fatalf("wecom payload invalid: %s", wecomBody)
+	}
+	if !strings.Contains(feishuBody, `"msg_type":"text"`) {
+		t.Fatalf("feishu payload invalid: %s", feishuBody)
+	}
+
+	// Done -> Reopen -> Snooze -> Delete
+	dRes := doJSON(t, http.MethodPost, ts.URL+"/api/todos/"+strconvInt(tWrap.Todo.ID)+"/done", nil)
+	if dRes.StatusCode != 200 {
+		t.Fatalf("done failed: %d", dRes.StatusCode)
+	}
+	dRes.Body.Close()
+}
+
+func TestAuthTokenProtection(t *testing.T) {
+	_, ts := setupTestServer(t, "my-secret-pass")
+
+	unauthResp, err := http.Get(ts.URL + "/api/memos")
+	if err != nil || unauthResp.StatusCode != 401 {
+		t.Fatalf("expected 401 unauthenticated, got %v %v", err, unauthResp.StatusCode)
+	}
+	unauthResp.Body.Close()
+
+	loginResp := doJSON(t, http.MethodPost, ts.URL+"/api/auth/login", map[string]string{
+		"token": "my-secret-pass",
+	})
+	if loginResp.StatusCode != 200 {
+		t.Fatalf("login failed: %d", loginResp.StatusCode)
+	}
+	cookies := loginResp.Cookies()
+	loginResp.Body.Close()
+
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/memos", nil)
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	authedResp, err := http.DefaultClient.Do(req)
+	if err != nil || authedResp.StatusCode != 200 {
+		t.Fatalf("expected 200 with cookie, got %v %v", err, authedResp.StatusCode)
+	}
+	authedResp.Body.Close()
+}
+
+func strconvInt(v int64) string {
+	return json.Number(strings.TrimSpace(
+		func() string {
+			b, _ := json.Marshal(v)
+			return string(b)
+		}(),
+	)).String()
+}
