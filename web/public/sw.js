@@ -1,4 +1,4 @@
-const CACHE_NAME = 'focus-note-v4';
+const CACHE_NAME = 'focus-note-v5';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -52,7 +52,32 @@ self.addEventListener('fetch', (event) => {
 });
 
 self.addEventListener('notificationclick', (event) => {
+  const todoId = event.notification.data && event.notification.data.todoId;
+  const action = event.action;
   event.notification.close();
+
+  if (todoId && action === 'done') {
+    event.waitUntil(
+      fetch(`/api/todos/${todoId}/done`, {
+        method: 'POST',
+        credentials: 'include',
+      }).catch(() => {})
+    );
+    return;
+  }
+
+  if (todoId && action === 'snooze') {
+    event.waitUntil(
+      fetch(`/api/todos/${todoId}/snooze`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ minutes: 15 }),
+      }).catch(() => {})
+    );
+    return;
+  }
+
   event.waitUntil(
     self.clients
       .matchAll({ type: 'window', includeUncontrolled: true })

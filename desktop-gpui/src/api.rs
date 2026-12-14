@@ -1,3 +1,7 @@
+use std::io::{BufRead, BufReader};
+use std::sync::mpsc;
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 #[allow(dead_code)]
@@ -31,6 +35,23 @@ pub struct Todo {
     pub remind_interval_min: i64,
     pub next_remind_at: Option<i64>,
     pub created_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct SseReminder {
+    pub todo_id: Option<i64>,
+    pub title: String,
+    pub body: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SseWireEvent {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(rename = "todoId")]
+    todo_id: Option<i64>,
+    title: Option<String>,
+    body: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -119,6 +140,14 @@ pub fn remind_now(base_url: &str, id: i64) -> Result<(), String> {
     Ok(())
 }
 
+pub fn test_channels(base_url: &str) -> Result<(), String> {
+    let url = format!("{base_url}/api/settings/channels/test");
+    ureq::post(&url)
+        .send_json(serde_json::json!({}))
+        .map_err(|e| format!("POST channels/test: {e}"))?;
+    Ok(())
+}
+
 pub fn delete_todo(base_url: &str, id: i64) -> Result<(), String> {
     let url = format!("{base_url}/api/todos/{id}");
     ureq::delete(&url)
@@ -159,4 +188,45 @@ pub fn delete_memo(base_url: &str, id: i64) -> Result<(), String> {
         .call()
         .map_err(|e| format!("DELETE memo: {e}"))?;
     Ok(())
+}
+
+pub fn spawn_sse_listener(base_url: String) -> mpsc::Receiver<SseReminder> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(5))
+            .build();
+        let events_url = format!("{base_url}/api/events");
+
+        loop {
+            match agent.get(&events_url).call() {
+                Ok(resp) => {
+                    let reader = BufReader::new(resp.into_reader());
+                    for line_res in reader.lines() {
+                        match line_res {
+                            Ok(line) => {
+                                if let Some(json_str) = line.strip_prefix("data: ")
+                                    && let Ok(evt) = serde_json::from_str::<SseWireEvent>(json_str)
+                                    && evt.kind == "reminder"
+                                {
+                                    let reminder = SseReminder {
+                                        todo_id: evt.todo_id,
+                                        title: evt.title.unwrap_or_else(|| "提醒".to_string()),
+                                        body: evt.body.unwrap_or_default(),
+                                    };
+                                    if tx.send(reminder).is_err() {
+                                        return;
+                                    }
+                                }
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                }
+                Err(_) => {}
+            }
+            std::thread::sleep(Duration::from_secs(3));
+        }
+    });
+    rx
 }

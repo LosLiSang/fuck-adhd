@@ -113,13 +113,19 @@ func Dispatch(ctx context.Context, p Params) []ChannelResult {
 				headers := map[string]string{
 					"Content-Type": "text/plain; charset=utf-8",
 					"Title":        encodeHeaderUTF8(p.Title),
-					"Priority":     "high",
+					"Priority":     "urgent",
 				}
 				if tok := strings.TrimSpace(cfg.Ntfy.Token); tok != "" {
 					headers["Authorization"] = "Bearer " + tok
 				}
-				if strings.HasPrefix(strings.ToLower(p.AppURL), "http") {
-					headers["Click"] = p.AppURL
+				if appBase := strings.TrimRight(strings.TrimSpace(p.AppURL), "/"); strings.HasPrefix(strings.ToLower(appBase), "http") {
+					headers["Click"] = appBase
+					if p.TodoID != nil {
+						headers["Actions"] = fmt.Sprintf(
+							`http, 搞定了, %s/api/todos/%d/done, method=POST, clear=true; http, +15m延后, %s/api/todos/%d/snooze, method=POST, body={"minutes":15}, clear=true`,
+							appBase, *p.TodoID, appBase, *p.TodoID,
+						)
+					}
 				}
 				return postReq(ctx, u, headers, []byte(p.Body))
 			},

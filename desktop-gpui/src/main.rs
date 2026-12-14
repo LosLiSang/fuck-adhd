@@ -1,6 +1,7 @@
 mod api;
 mod win_topmost;
 
+use std::sync::mpsc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -9,7 +10,7 @@ use gpui_kit::component::{StyledExt as _, Theme, ThemeMode, TitleBar};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use api::{Memo, Todo};
+use api::{Memo, SseReminder, Todo};
 
 const UI_FONT: &str = "Noto Sans SC";
 const MONO_FONT: &str = "Maple Mono Normal NF CN";
@@ -167,6 +168,184 @@ fn cta_btn(
         .child(label.into())
 }
 
+/// Persistent Always-On-Top Notification Popup (never auto-closes until acted on or dismissed)
+struct PersistentAlertPopup {
+    base_url: String,
+    reminder: SseReminder,
+    dark_mode: bool,
+    main_app: WeakEntity<FocusNoteApp>,
+}
+
+impl PersistentAlertPopup {
+    fn act_and_close(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        op: impl FnOnce(String) -> Result<(), String> + Send + 'static,
+    ) {
+        let base_url = self.base_url.clone();
+        let main_app = self.main_app.clone();
+        cx.spawn(async move |_, cx| {
+            let _ = cx
+                .background_executor()
+                .spawn(async move { op(base_url) })
+                .await;
+            let _ = main_app.update(cx, |app, cx| {
+                app.refresh_all(cx);
+            });
+        })
+        .detach();
+        window.remove_window();
+    }
+}
+
+impl Render for PersistentAlertPopup {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = palette(self.dark_mode);
+        let todo_id = self.reminder.todo_id;
+
+        div()
+            .v_flex()
+            .size_full()
+            .font_family(UI_FONT)
+            .bg(p.surface)
+            .text_color(p.ink)
+            .border_2()
+            .border_color(p.border)
+            // Draggable Tangerine Alert Header
+            .child(
+                div()
+                    .id("popup-drag")
+                    .window_control_area(WindowControlArea::Drag)
+                    .h_flex()
+                    .items_center()
+                    .justify_between()
+                    .bg(p.tangerine)
+                    .text_color(rgb(0x161614))
+                    .border_b_2()
+                    .border_color(p.border)
+                    .px_2p5()
+                    .py_1p5()
+                    .child(
+                        div()
+                            .h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .bg(rgb(0x161614))
+                                    .text_color(rgb(0xffffff))
+                                    .font_family(MONO_FONT)
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .text_xs()
+                                    .font_weight(FontWeight::BOLD)
+                                    .child("常驻提醒"),
+                            )
+                            .child(
+                                div()
+                                    .font_family(MONO_FONT)
+                                    .text_xs()
+                                    .font_weight(FontWeight::BOLD)
+                                    .child("PERSISTENT"),
+                            ),
+                    )
+                    .child(
+                        flat_btn(
+                            "popup-close",
+                            "✕",
+                            p.surface,
+                            p.ink,
+                            p.hot_pink,
+                            p.border,
+                        )
+                        .on_click(|_, window, _| window.remove_window()),
+                    ),
+            )
+            // Alert Content + Action Buttons
+            .child(
+                div()
+                    .v_flex()
+                    .flex_1()
+                    .justify_between()
+                    .p_3()
+                    .gap_2()
+                    .child(
+                        div()
+                            .v_flex()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_base()
+                                    .font_weight(FontWeight::BOLD)
+                                    .truncate()
+                                    .child(self.reminder.title.clone()),
+                            )
+                            .when(!self.reminder.body.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .font_family(MONO_FONT)
+                                        .text_xs()
+                                        .text_color(p.muted)
+                                        .truncate()
+                                        .child(self.reminder.body.clone()),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .h_flex()
+                            .items_center()
+                            .justify_end()
+                            .gap_1p5()
+                            .when_some(todo_id, |row, id| {
+                                row.child(
+                                    cta_btn(
+                                        "popup-done",
+                                        "✓ 搞定了",
+                                        p.acid_lime,
+                                        rgb(0x161614).into(),
+                                        p,
+                                    )
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.act_and_close(window, cx, move |base| {
+                                            api::complete_todo(&base, id)
+                                        });
+                                    })),
+                                )
+                                .child(
+                                    flat_btn(
+                                        "popup-snooze",
+                                        "+15m 再戳我",
+                                        p.slab,
+                                        p.ink,
+                                        p.hover_bg,
+                                        p.border,
+                                    )
+                                    .font_weight(FontWeight::BOLD)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.act_and_close(window, cx, move |base| {
+                                            api::snooze_todo(&base, id, 15)
+                                        });
+                                    })),
+                                )
+                            })
+                            .child(
+                                flat_btn(
+                                    "popup-hide",
+                                    "先收起",
+                                    p.surface,
+                                    p.muted,
+                                    p.hover_bg,
+                                    p.border,
+                                )
+                                .on_click(|_, window, _| window.remove_window()),
+                            ),
+                    ),
+            )
+    }
+}
+
 struct FocusNoteApp {
     base_url: String,
     todos: Vec<Todo>,
@@ -179,6 +358,8 @@ struct FocusNoteApp {
     selected_interval: i64,
     todo_input: Entity<InputState>,
     memo_input: Entity<TextareaState>,
+    sse_rx: mpsc::Receiver<SseReminder>,
+    alert_popup: Option<AnyWindowHandle>,
     _subs: Vec<Subscription>,
 }
 
@@ -208,8 +389,11 @@ impl FocusNoteApp {
             }
         });
 
+        let base_url = api::default_base_url();
+        let sse_rx = api::spawn_sse_listener(base_url.clone());
+
         let mut app = Self {
-            base_url: api::default_base_url(),
+            base_url,
             todos: Vec::new(),
             memos: Vec::new(),
             api_online: false,
@@ -220,22 +404,36 @@ impl FocusNoteApp {
             selected_interval: 15,
             todo_input,
             memo_input,
+            sse_rx,
+            alert_popup: None,
             _subs: vec![s1, s2],
         };
 
         app.refresh_all(cx);
 
-        // 1-second local UI tick for smooth MM:SS countdowns; sync HTTP every 5 ticks
+        // 250ms loop: immediate SSE persistent popup dispatch + 1s MM:SS tick + 5s HTTP sync
         cx.spawn(async move |this, cx| {
             let mut ticks: u64 = 0;
             loop {
-                cx.background_executor().timer(Duration::from_secs(1)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
                 ticks += 1;
                 let ok = this
                     .update(cx, |app, cx| {
-                        if ticks.is_multiple_of(5) {
+                        let mut latest_reminder: Option<SseReminder> = None;
+                        while let Ok(rem) = app.sse_rx.try_recv() {
+                            latest_reminder = Some(rem);
+                        }
+                        if let Some(rem) = latest_reminder {
+                            win_topmost::play_alert_beep();
+                            app.spawn_persistent_alert_tracked(rem, cx);
                             app.refresh_all(cx);
-                        } else {
+                        }
+
+                        if ticks.is_multiple_of(20) {
+                            app.refresh_all(cx);
+                        } else if ticks.is_multiple_of(4) {
                             cx.notify();
                         }
                     })
@@ -248,6 +446,63 @@ impl FocusNoteApp {
         .detach();
 
         app
+    }
+
+    fn spawn_persistent_alert_tracked(&mut self, reminder: SseReminder, cx: &mut Context<Self>) {
+        if let Some(prev) = self.alert_popup.take() {
+            let _ = prev.update(cx, |_, window, _| {
+                window.remove_window();
+            });
+        }
+
+        let popup_size = size(px(356.), px(158.));
+        let bounds = cx
+            .primary_display()
+            .map(|d| {
+                let vb = d.visible_bounds();
+                let x = (vb.origin.x + vb.size.width - popup_size.width - px(20.))
+                    .max(vb.origin.x + px(8.));
+                let y = (vb.origin.y + vb.size.height - popup_size.height - px(20.))
+                    .max(vb.origin.y + px(8.));
+                Bounds::new(point(x, y), popup_size)
+            })
+            .unwrap_or_else(|| Bounds::centered(None, popup_size, cx));
+
+        let opts = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(TitleBar::title_bar_options()),
+            kind: WindowKind::PopUp,
+            focus: false,
+            show: true,
+            is_movable: true,
+            is_resizable: false,
+            ..Default::default()
+        };
+
+        let base_url = self.base_url.clone();
+        let dark_mode = self.dark_mode;
+        let weak_self = cx.entity().downgrade();
+        let task = gpui_kit::open_window(opts, cx, move |window, cx| {
+            apply_theme(dark_mode, window, cx);
+            cx.new(|_| PersistentAlertPopup {
+                base_url,
+                reminder,
+                dark_mode,
+                main_app: weak_self,
+            })
+        });
+
+        cx.spawn(async move |this, cx| {
+            if let Ok((handle, _)) = task.await {
+                let _ = this.update(cx, |app, _| {
+                    app.alert_popup = Some(handle);
+                });
+            }
+        })
+        .detach();
+
+        self.status_msg = "收到常驻通知弹窗".to_string();
+        cx.notify();
     }
 
     fn refresh_all(&mut self, cx: &mut Context<Self>) {
@@ -366,7 +621,6 @@ impl FocusNoteApp {
             .border_color(p.border)
             .px_2p5()
             .gap_2()
-            // Draggable Brand / Status area
             .child(
                 div()
                     .id("drag-region")
@@ -389,18 +643,8 @@ impl FocusNoteApp {
                             .text_xs()
                             .font_weight(FontWeight::BLACK)
                             .child(if self.floating_hud { "悬浮 TODO" } else { "FocusNote" }),
-                    )
-                    .when(!self.floating_hud, |d| {
-                        d.child(
-                            div()
-                                .font_family(MONO_FONT)
-                                .text_xs()
-                                .text_color(p.muted)
-                                .child("DRAG"),
-                        )
-                    }),
+                    ),
             )
-            // Controls
             .child(
                 div()
                     .h_flex()
@@ -422,6 +666,38 @@ impl FocusNoteApp {
                     )
                     .when(!self.floating_hud, |d| {
                         d.child(
+                            flat_btn(
+                                "btn-test-alert",
+                                "🔔 测常驻",
+                                p.surface,
+                                p.ink,
+                                p.tangerine,
+                                p.border,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.api_online {
+                                    let base_url = this.base_url.clone();
+                                    cx.spawn(async move |_, cx| {
+                                        let _ = cx
+                                            .background_executor()
+                                            .spawn(async move { api::test_channels(&base_url) })
+                                            .await;
+                                    })
+                                    .detach();
+                                } else {
+                                    win_topmost::play_alert_beep();
+                                    this.spawn_persistent_alert_tracked(
+                                        SseReminder {
+                                            todo_id: None,
+                                            title: "常驻提醒测试".to_string(),
+                                            body: "在点击处理前不会自动消失".to_string(),
+                                        },
+                                        cx,
+                                    );
+                                }
+                            })),
+                        )
+                        .child(
                             flat_btn(
                                 "btn-pin",
                                 if self.pinned_top { "📌 已顶" } else { "📌 置顶" },
@@ -479,7 +755,6 @@ impl FocusNoteApp {
             .min_h_0()
             .p_2p5()
             .gap_2()
-            // Top 1-3 Active TODOs
             .child(
                 div()
                     .v_flex()
@@ -574,7 +849,6 @@ impl FocusNoteApp {
                             )
                     })),
             )
-            // Quick-add input row at bottom
             .child(
                 div()
                     .h_flex()
@@ -611,7 +885,6 @@ impl FocusNoteApp {
             .min_h_0()
             .p_3()
             .gap_3()
-            // Overdue Alert Banner (Tangerine)
             .when_some(overdue_todo, |this, due| {
                 let due_id = due.id;
                 this.child(
@@ -692,7 +965,6 @@ impl FocusNoteApp {
                         ),
                 )
             })
-            // Scrollable Workspace Body
             .child(
                 div()
                     .v_flex()
@@ -755,7 +1027,6 @@ impl FocusNoteApp {
                                             .child(format!("{open_count}")),
                                     ),
                             )
-                            // TODO Input Row
                             .child(
                                 div()
                                     .h_flex()
@@ -782,7 +1053,6 @@ impl FocusNoteApp {
                                         })),
                                     ),
                             )
-                            // Interval Chips
                             .child(
                                 div()
                                     .h_flex()
@@ -810,7 +1080,6 @@ impl FocusNoteApp {
                                             }),
                                     ),
                             )
-                            // TODO Items
                             .child(
                                 div()
                                     .v_flex()
@@ -996,7 +1265,6 @@ impl FocusNoteApp {
                                             .child(format!("{}", self.memos.len())),
                                     ),
                             )
-                            // Memo Composer
                             .child(
                                 div()
                                     .v_flex()
@@ -1036,7 +1304,6 @@ impl FocusNoteApp {
                                             ),
                                     ),
                             )
-                            // Memo Stream Cards
                             .child(
                                 div()
                                     .v_flex()
@@ -1138,7 +1405,6 @@ impl FocusNoteApp {
                             ),
                     ),
             )
-            // Bottom Status Line
             .child(
                 div()
                     .h_flex()

@@ -119,26 +119,49 @@ export default function App() {
 
   const triggerBrowserNotification = useCallback((title: string, body: string, todoId?: number | null) => {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    try {
-      const n = new Notification(title, {
-        body,
-        icon: '/icon-192.png',
-        tag: todoId ? `focus-todo-${todoId}` : 'focus-note-test',
-      });
-      n.onclick = () => {
-        window.focus();
-        n.close();
-      };
-    } catch {
-      navigator.serviceWorker?.ready
-        .then((reg) =>
-          reg.showNotification(title, {
+    const tag = todoId ? `focus-todo-${todoId}` : 'focus-note-test';
+    const showFallback = () => {
+      try {
+        const n = new Notification(title, {
+          body,
+          icon: '/icon-192.png',
+          tag,
+          requireInteraction: true,
+        });
+        n.onclick = () => {
+          window.focus();
+          n.close();
+        };
+      } catch {
+        // ignore unsupported direct Notification constructor
+      }
+    };
+
+    if (navigator.serviceWorker) {
+      navigator.serviceWorker.ready
+        .then((reg) => {
+          const opts: NotificationOptions & {
+            actions?: Array<{ action: string; title: string }>;
+            renotify?: boolean;
+          } = {
             body,
             icon: '/icon-192.png',
-            tag: todoId ? `focus-todo-${todoId}` : 'focus-note-test',
-          })
-        )
-        .catch(() => {});
+            tag,
+            requireInteraction: true,
+            renotify: true,
+            data: { todoId: todoId ?? null },
+          };
+          if (todoId) {
+            opts.actions = [
+              { action: 'done', title: '✓ 搞定了' },
+              { action: 'snooze', title: '+15分钟' },
+            ];
+          }
+          return reg.showNotification(title, opts);
+        })
+        .catch(() => showFallback());
+    } else {
+      showFallback();
     }
   }, []);
 

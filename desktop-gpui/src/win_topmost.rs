@@ -7,6 +7,7 @@ mod imp {
     const SWP_NOSIZE: u32 = 0x0001;
     const SWP_NOMOVE: u32 = 0x0002;
     const SWP_NOACTIVATE: u32 = 0x0010;
+    const MB_ICONASTERISK: u32 = 0x0000_0040;
 
     #[link(name = "user32")]
     unsafe extern "system" {
@@ -27,6 +28,7 @@ mod imp {
             cy: i32,
             flags: u32,
         ) -> i32;
+        fn MessageBeep(u_type: u32) -> i32;
     }
 
     #[link(name = "kernel32")]
@@ -46,7 +48,7 @@ mod imp {
             GetWindowThreadProcessId(hwnd, &mut win_pid);
             if win_pid == state.pid && IsWindowVisible(hwnd) != 0 {
                 state.found = hwnd;
-                return 0; // stop
+                return 0;
             }
             1
         }
@@ -93,6 +95,12 @@ mod imp {
             ) != 0
         }
     }
+
+    pub fn play_alert_beep() {
+        unsafe {
+            MessageBeep(MB_ICONASTERISK);
+        }
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -100,6 +108,8 @@ mod imp {
     pub fn set_active_window_topmost(_enabled: bool) -> bool {
         false
     }
+
+    pub fn play_alert_beep() {}
 }
 
-pub use imp::set_active_window_topmost;
+pub use imp::{play_alert_beep, set_active_window_topmost};
