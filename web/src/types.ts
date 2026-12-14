@@ -22,6 +22,7 @@ export interface Todo {
   title: string;
   status: 'open' | 'done';
   remind_interval_min: number;
+  remind_count?: number;
   next_remind_at: number | null;
   last_reminded_at: number | null;
   created_at: number;
@@ -32,8 +33,28 @@ export interface ChannelsConfig {
   ntfy: { enabled: boolean; url: string; token: string };
   gotify: { enabled: boolean; url: string; token: string };
   feishu: { enabled: boolean; webhookUrl: string };
-  wecom: { enabled: boolean; webhookUrl: string };
-  dingtalk: { enabled: boolean; webhookUrl: string };
+  wecom: { enabled: boolean; webhookUrl: string; mentionedMobiles?: string };
+  dingtalk: { enabled: boolean; webhookUrl: string; secret?: string; atMobiles?: string; atAll?: boolean };
+  wechat?: { enabled: boolean; provider: string; token: string; uid?: string };
+  email?: {
+    enabled: boolean;
+    smtpHost: string;
+    smtpPort: number;
+    username: string;
+    password: string;
+    from: string;
+    to: string;
+    useTls: boolean;
+    bombBurst: number;
+  };
+  escalation?: {
+    enabled: boolean;
+    emailBombStartLevel: number;
+    emailBombBurst: number;
+    accelerateOnIgnore: boolean;
+    quietStart: string;
+    quietEnd: string;
+  };
   webhook: { enabled: boolean; url: string; headersJson: string };
 }
 

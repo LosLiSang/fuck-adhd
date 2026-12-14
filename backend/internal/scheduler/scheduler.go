@@ -77,7 +77,13 @@ func (s *Scheduler) Tick(ctx context.Context, nowMs int64) ([]DispatchedItem, er
 	}
 	defer s.mu.Unlock()
 
-	due, err := s.store.ClaimDueTodos(nowMs)
+	cfg, err := s.store.GetChannelsConfig()
+	if err != nil {
+		return nil, err
+	}
+
+	accelerate := cfg.Escalation.Enabled && cfg.Escalation.AccelerateOnIgnore
+	due, err := s.store.ClaimDueTodosWithOptions(nowMs, accelerate)
 	if err != nil {
 		return nil, err
 	}
@@ -85,23 +91,16 @@ func (s *Scheduler) Tick(ctx context.Context, nowMs int64) ([]DispatchedItem, er
 		return nil, nil
 	}
 
-	cfg, err := s.store.GetChannelsConfig()
-	if err != nil {
-		return nil, err
-	}
-
 	dispatched := make([]DispatchedItem, 0, len(due))
 	for i := range due {
 		todo := due[i]
-		body := "到点提醒 · 点开处理或延后"
-		if todo.RemindIntervalMin > 0 {
-			body = fmt.Sprintf("每 %d 分钟提醒 · 点开处理或再延后", todo.RemindIntervalMin)
-		}
+		title, body := formatEscalatedCopy(todo)
 		idCopy := todo.ID
 		results := notify.Dispatch(ctx, notify.Params{
-			Title:          "提醒：" + todo.Title,
+			Title:          title,
 			Body:           body,
 			TodoID:         &idCopy,
+			RemindCount:    todo.RemindCount,
 			ChannelsConfig: cfg,
 			Hub:            s.hub,
 			Store:          s.store,
@@ -110,4 +109,21 @@ func (s *Scheduler) Tick(ctx context.Context, nowMs int64) ([]DispatchedItem, er
 		dispatched = append(dispatched, DispatchedItem{Todo: todo, Results: results})
 	}
 	return dispatched, nil
+}
+
+func formatEscalatedCopy(todo store.Todo) (string, string) {
+	switch {
+	case todo.RemindCount >= 3:
+		return fmt.Sprintf("🚨🔥 [第%d次轰炸·别逃避] %s", todo.RemindCount, todo.Title),
+			"已进入 ADHD 轰炸模式！立刻动起来，做完点「搞定了」或主动点「+15m 延后」才能停火。"
+	case todo.RemindCount == 2:
+		return fmt.Sprintf("⚠️ [第2次催办] %s", todo.Title),
+			"你已经忽略过 1 次了！别想着完美做完，现在只做前 60 秒。"
+	default:
+		body := "到点提醒 · 点开处理或延后"
+		if todo.RemindIntervalMin > 0 {
+			body = fmt.Sprintf("每 %d 分钟提醒 · 点开处理或再延后", todo.RemindIntervalMin)
+		}
+		return "提醒：" + todo.Title, body
+	}
 }

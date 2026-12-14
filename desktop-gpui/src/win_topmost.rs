@@ -5,10 +5,20 @@ mod imp {
 
     const HWND_TOPMOST: isize = -1;
     const HWND_NOTOPMOST: isize = -2;
+    const GWL_STYLE: i32 = -16;
+    const GWL_EXSTYLE: i32 = -20;
+    const WS_MINIMIZEBOX: isize = 0x0002_0000;
+    const WS_MAXIMIZEBOX: isize = 0x0001_0000;
+    const WS_EX_TOPMOST: isize = 0x0000_0008;
+    const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
+    const WS_EX_APPWINDOW: isize = 0x0004_0000;
     const SWP_NOSIZE: u32 = 0x0001;
     const SWP_NOMOVE: u32 = 0x0002;
     const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_FRAMECHANGED: u32 = 0x0020;
+    const SWP_SHOWWINDOW: u32 = 0x0040;
     const SW_HIDE: i32 = 0;
+    const SW_SHOWNOACTIVATE: i32 = 4;
     const SW_SHOW: i32 = 5;
     const SW_RESTORE: i32 = 9;
     const MB_ICONASTERISK: u32 = 0x0000_0040;
@@ -22,6 +32,11 @@ mod imp {
     static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
     static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
     static ICON_APPLIED: AtomicBool = AtomicBool::new(false);
+    static ORIG_STYLE: AtomicIsize = AtomicIsize::new(0);
+    static ORIG_EXSTYLE: AtomicIsize = AtomicIsize::new(0);
+    static HAS_ORIG_STYLES: AtomicBool = AtomicBool::new(false);
+    static FLOATING_MODE: AtomicBool = AtomicBool::new(false);
+    static LAST_FG_WAS_DESKTOP: AtomicBool = AtomicBool::new(false);
 
     #[link(name = "user32")]
     unsafe extern "system" {
@@ -37,6 +52,9 @@ mod imp {
         fn GetActiveWindow() -> *mut c_void;
         fn SetForegroundWindow(hwnd: *mut c_void) -> i32;
         fn ShowWindow(hwnd: *mut c_void, n_cmd_show: i32) -> i32;
+        fn GetWindowLongPtrW(hwnd: *mut c_void, n_index: i32) -> isize;
+        fn SetWindowLongPtrW(hwnd: *mut c_void, n_index: i32, dw_new_long: isize) -> isize;
+        fn GetClassNameW(hwnd: *mut c_void, lp_class_name: *mut u16, n_max_count: i32) -> i32;
         fn SetWindowPos(
             hwnd: *mut c_void,
             hwnd_insert_after: *mut c_void,
@@ -186,12 +204,128 @@ mod imp {
             if hwnd.is_null() {
                 return false;
             }
+            if FLOATING_MODE.load(Ordering::SeqCst) {
+                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                if IsIconic(hwnd) != 0 {
+                    ShowWindow(hwnd, SW_RESTORE);
+                }
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST as *mut c_void,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+                return true;
+            }
             ShowWindow(hwnd, SW_SHOW);
             if IsIconic(hwnd) != 0 {
                 ShowWindow(hwnd, SW_RESTORE);
             }
             SetForegroundWindow(hwnd);
             true
+        }
+    }
+
+    pub fn set_floating_widget_mode(enabled: bool) -> bool {
+        unsafe {
+            let hwnd = find_or_cached_main_window();
+            if hwnd.is_null() {
+                return false;
+            }
+            if !HAS_ORIG_STYLES.swap(true, Ordering::SeqCst) {
+                ORIG_STYLE.store(GetWindowLongPtrW(hwnd, GWL_STYLE), Ordering::SeqCst);
+                ORIG_EXSTYLE.store(GetWindowLongPtrW(hwnd, GWL_EXSTYLE), Ordering::SeqCst);
+            }
+            let orig_style = ORIG_STYLE.load(Ordering::SeqCst);
+            let orig_ex = ORIG_EXSTYLE.load(Ordering::SeqCst);
+            FLOATING_MODE.store(enabled, Ordering::SeqCst);
+            LAST_FG_WAS_DESKTOP.store(false, Ordering::SeqCst);
+
+            // Hide briefly so Explorer reliably removes or restores the taskbar button.
+            ShowWindow(hwnd, SW_HIDE);
+            if enabled {
+                let new_style = orig_style & !WS_MINIMIZEBOX & !WS_MAXIMIZEBOX;
+                let new_ex = (orig_ex | WS_EX_TOOLWINDOW | WS_EX_TOPMOST) & !WS_EX_APPWINDOW;
+                SetWindowLongPtrW(hwnd, GWL_STYLE, new_style);
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex);
+                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST as *mut c_void,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+                );
+            } else {
+                let new_ex = (orig_ex & !WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW;
+                SetWindowLongPtrW(hwnd, GWL_STYLE, orig_style);
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex);
+                ShowWindow(hwnd, SW_SHOW);
+                SetWindowPos(
+                    hwnd,
+                    HWND_NOTOPMOST as *mut c_void,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED,
+                );
+                SetForegroundWindow(hwnd);
+            }
+            true
+        }
+    }
+
+    pub fn ensure_floating_visible() {
+        if !FLOATING_MODE.load(Ordering::SeqCst) {
+            return;
+        }
+        unsafe {
+            let hwnd = find_or_cached_main_window();
+            if hwnd.is_null() {
+                return;
+            }
+            let fg = GetForegroundWindow();
+            let mut is_desktop = false;
+            if !fg.is_null() {
+                let mut buf = [0u16; 64];
+                let n = GetClassNameW(fg, buf.as_mut_ptr(), buf.len() as i32);
+                if n > 0 {
+                    let cls = String::from_utf16_lossy(&buf[..n as usize]);
+                    if cls == "WorkerW" || cls == "Progman" {
+                        is_desktop = true;
+                    }
+                }
+            }
+            let prev_desktop = LAST_FG_WAS_DESKTOP.swap(is_desktop, Ordering::SeqCst);
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let iconic = IsIconic(hwnd) != 0;
+            let hidden = IsWindowVisible(hwnd) == 0;
+            let lost_topmost = (ex & WS_EX_TOPMOST) == 0;
+            let desktop_activated = is_desktop && !prev_desktop;
+
+            if iconic || hidden || lost_topmost || desktop_activated {
+                if iconic {
+                    ShowWindow(hwnd, SW_RESTORE);
+                }
+                if hidden {
+                    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                }
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST as *mut c_void,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            }
         }
     }
 
@@ -234,10 +368,14 @@ mod imp {
     pub fn set_active_window_topmost(_enabled: bool) -> bool {
         false
     }
+    pub fn set_floating_widget_mode(_enabled: bool) -> bool {
+        false
+    }
+    pub fn ensure_floating_visible() {}
     pub fn play_alert_beep() {}
 }
 
 pub use imp::{
-    capture_main_window, hide_main_window, play_alert_beep, register_tray_hwnd,
-    set_active_window_topmost, show_main_window,
+    capture_main_window, ensure_floating_visible, hide_main_window, play_alert_beep,
+    register_tray_hwnd, set_active_window_topmost, set_floating_widget_mode, show_main_window,
 };

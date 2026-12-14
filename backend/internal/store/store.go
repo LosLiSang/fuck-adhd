@@ -42,6 +42,7 @@ type Todo struct {
 	Title             string `json:"title"`
 	Status            string `json:"status"`
 	RemindIntervalMin int    `json:"remind_interval_min"`
+	RemindCount       int    `json:"remind_count"`
 	NextRemindAt      *int64 `json:"next_remind_at"`
 	LastRemindedAt    *int64 `json:"last_reminded_at"`
 	CreatedAt         int64  `json:"created_at"`
@@ -80,13 +81,71 @@ type GenericWebhookConfig struct {
 	HeadersJson string `json:"headersJson"`
 }
 
+type WecomConfig struct {
+	Enabled          bool   `json:"enabled"`
+	WebhookURL       string `json:"webhookUrl"`
+	MentionedMobiles string `json:"mentionedMobiles"`
+}
+
+type DingtalkConfig struct {
+	Enabled    bool   `json:"enabled"`
+	WebhookURL string `json:"webhookUrl"`
+	Secret     string `json:"secret"`
+	AtMobiles  string `json:"atMobiles"`
+	AtAll      bool   `json:"atAll"`
+}
+
+type WechatConfig struct {
+	Enabled  bool   `json:"enabled"`
+	Provider string `json:"provider"`
+	Token    string `json:"token"`
+	UID      string `json:"uid"`
+	APIBase  string `json:"apiBase"`
+}
+
+type EmailConfig struct {
+	Enabled   bool   `json:"enabled"`
+	SMTPHost  string `json:"smtpHost"`
+	SMTPPort  int    `json:"smtpPort"`
+	Username  string `json:"username"`
+	Password  string `json:"password"`
+	From      string `json:"from"`
+	To        string `json:"to"`
+	UseTLS    bool   `json:"useTls"`
+	BombBurst int    `json:"bombBurst"`
+}
+
+type EscalationConfig struct {
+	Enabled             bool   `json:"enabled"`
+	EmailBombStartLevel int    `json:"emailBombStartLevel"`
+	EmailBombBurst      int    `json:"emailBombBurst"`
+	AccelerateOnIgnore  bool   `json:"accelerateOnIgnore"`
+	QuietStart          string `json:"quietStart"`
+	QuietEnd            string `json:"quietEnd"`
+}
+
 type ChannelsConfig struct {
-	Ntfy     NtfyConfig           `json:"ntfy"`
-	Gotify   GotifyConfig         `json:"gotify"`
-	Feishu   WebhookURLConfig     `json:"feishu"`
-	Wecom    WebhookURLConfig     `json:"wecom"`
-	Dingtalk WebhookURLConfig     `json:"dingtalk"`
-	Webhook  GenericWebhookConfig `json:"webhook"`
+	Ntfy       NtfyConfig           `json:"ntfy"`
+	Gotify     GotifyConfig         `json:"gotify"`
+	Feishu     WebhookURLConfig     `json:"feishu"`
+	Wecom      WecomConfig          `json:"wecom"`
+	Dingtalk   DingtalkConfig       `json:"dingtalk"`
+	Wechat     WechatConfig         `json:"wechat"`
+	Email      EmailConfig          `json:"email"`
+	Escalation EscalationConfig     `json:"escalation"`
+	Webhook    GenericWebhookConfig `json:"webhook"`
+}
+
+func DefaultChannelsConfig() ChannelsConfig {
+	return ChannelsConfig{
+		Wechat: WechatConfig{Provider: "serverchan"},
+		Email:  EmailConfig{SMTPPort: 465, UseTLS: true, BombBurst: 1},
+		Escalation: EscalationConfig{
+			Enabled:             true,
+			EmailBombStartLevel: 1,
+			EmailBombBurst:      1,
+		},
+	}
 }
 
 type XSyndicationConfig struct {
@@ -182,6 +241,7 @@ func Open(dbPath string) (*Store, error) {
 		title TEXT NOT NULL,
 		status TEXT NOT NULL DEFAULT 'open',
 		remind_interval_min INTEGER NOT NULL DEFAULT 0,
+		remind_count INTEGER NOT NULL DEFAULT 0,
 		next_remind_at INTEGER,
 		last_reminded_at INTEGER,
 		created_at INTEGER NOT NULL,
@@ -223,6 +283,7 @@ func Open(dbPath string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("init schema: %w", err)
 	}
+	_, _ = db.Exec(`ALTER TABLE todos ADD COLUMN remind_count INTEGER NOT NULL DEFAULT 0;`)
 
 	return &Store{db: db, dbPath: dbPath}, nil
 }
@@ -466,7 +527,7 @@ func scanTodo(scanner interface{ Scan(dest ...any) error }) (*Todo, error) {
 	var t Todo
 	var nextRemind, lastReminded, completedAt sql.NullInt64
 	if err := scanner.Scan(
-		&t.ID, &t.Title, &t.Status, &t.RemindIntervalMin,
+		&t.ID, &t.Title, &t.Status, &t.RemindIntervalMin, &t.RemindCount,
 		&nextRemind, &lastReminded, &t.CreatedAt, &completedAt,
 	); err != nil {
 		return nil, err
@@ -487,11 +548,11 @@ func scanTodo(scanner interface{ Scan(dest ...any) error }) (*Todo, error) {
 }
 
 func (s *Store) ListTodos(includeDone bool) ([]Todo, error) {
-	query := `SELECT id, title, status, remind_interval_min, next_remind_at, last_reminded_at, created_at, completed_at
+	query := `SELECT id, title, status, remind_interval_min, COALESCE(remind_count, 0), next_remind_at, last_reminded_at, created_at, completed_at
 		FROM todos WHERE status = 'open'
 		ORDER BY CASE WHEN next_remind_at IS NULL THEN 1 ELSE 0 END ASC, next_remind_at ASC, id DESC`
 	if includeDone {
-		query = `SELECT id, title, status, remind_interval_min, next_remind_at, last_reminded_at, created_at, completed_at
+		query = `SELECT id, title, status, remind_interval_min, COALESCE(remind_count, 0), next_remind_at, last_reminded_at, created_at, completed_at
 			FROM todos
 			ORDER BY CASE WHEN status = 'open' THEN 0 ELSE 1 END ASC,
 			         CASE WHEN next_remind_at IS NULL THEN 1 ELSE 0 END ASC,
@@ -518,7 +579,7 @@ func (s *Store) ListTodos(includeDone bool) ([]Todo, error) {
 
 func (s *Store) GetTodo(id int64) (*Todo, error) {
 	row := s.db.QueryRow(
-		`SELECT id, title, status, remind_interval_min, next_remind_at, last_reminded_at, created_at, completed_at
+		`SELECT id, title, status, remind_interval_min, COALESCE(remind_count, 0), next_remind_at, last_reminded_at, created_at, completed_at
 		 FROM todos WHERE id = ?`,
 		id,
 	)
@@ -610,7 +671,7 @@ func (s *Store) UpdateTodo(id int64, title *string, remindIntervalMin *int, next
 func (s *Store) CompleteTodo(id int64) (*Todo, error) {
 	now := nowMs()
 	res, err := s.db.Exec(
-		`UPDATE todos SET status = 'done', completed_at = ?, next_remind_at = NULL WHERE id = ?`,
+		`UPDATE todos SET status = 'done', completed_at = ?, next_remind_at = NULL, remind_count = 0 WHERE id = ?`,
 		now, id,
 	)
 	if err != nil {
@@ -633,7 +694,7 @@ func (s *Store) ReopenTodo(id int64) (*Todo, error) {
 		nextArg = nowMs() + int64(existing.RemindIntervalMin)*60000
 	}
 	if _, err := s.db.Exec(
-		`UPDATE todos SET status = 'open', completed_at = NULL, next_remind_at = ? WHERE id = ?`,
+		`UPDATE todos SET status = 'open', completed_at = NULL, next_remind_at = ?, remind_count = 0 WHERE id = ?`,
 		nextArg, id,
 	); err != nil {
 		return nil, err
@@ -650,7 +711,7 @@ func (s *Store) SnoozeTodo(id int64, minutes int) (*Todo, error) {
 	}
 	nextAt := nowMs() + int64(minutes)*60000
 	if _, err := s.db.Exec(
-		`UPDATE todos SET status = 'open', completed_at = NULL, next_remind_at = ? WHERE id = ?`,
+		`UPDATE todos SET status = 'open', completed_at = NULL, next_remind_at = ?, remind_count = 0 WHERE id = ?`,
 		nextAt, id,
 	); err != nil {
 		return nil, err
@@ -673,6 +734,10 @@ func (s *Store) DeleteTodo(id int64) error {
 // ClaimDueTodos atomically selects due open TODOs inside BEGIN IMMEDIATE and advances next_remind_at
 // so a reminder never double-fires across ticks or nodes.
 func (s *Store) ClaimDueTodos(now int64) ([]Todo, error) {
+	return s.ClaimDueTodosWithOptions(now, false)
+}
+
+func (s *Store) ClaimDueTodosWithOptions(now int64, accelerateOnIgnore bool) ([]Todo, error) {
 	if _, err := s.db.Exec(`BEGIN IMMEDIATE`); err != nil {
 		return nil, err
 	}
@@ -684,7 +749,7 @@ func (s *Store) ClaimDueTodos(now int64) ([]Todo, error) {
 	}()
 
 	rows, err := s.db.Query(
-		`SELECT id, title, status, remind_interval_min, next_remind_at, last_reminded_at, created_at, completed_at
+		`SELECT id, title, status, remind_interval_min, COALESCE(remind_count, 0), next_remind_at, last_reminded_at, created_at, completed_at
 		 FROM todos
 		 WHERE status = 'open' AND next_remind_at IS NOT NULL AND next_remind_at <= ?
 		 ORDER BY next_remind_at ASC, id ASC`,
@@ -710,22 +775,31 @@ func (s *Store) ClaimDueTodos(now int64) ([]Todo, error) {
 	_ = rows.Close()
 
 	for i := range due {
+		newCount := due[i].RemindCount + 1
 		var nextPtr *int64
 		var nextArg any
 		if due[i].RemindIntervalMin > 0 {
-			v := now + int64(due[i].RemindIntervalMin)*60000
+			effectiveInterval := due[i].RemindIntervalMin
+			if accelerateOnIgnore && newCount >= 3 && effectiveInterval > 5 {
+				effectiveInterval = effectiveInterval / 2
+				if effectiveInterval < 5 {
+					effectiveInterval = 5
+				}
+			}
+			v := now + int64(effectiveInterval)*60000
 			nextPtr = &v
 			nextArg = v
 		}
 		if _, err := s.db.Exec(
-			`UPDATE todos SET last_reminded_at = ?, next_remind_at = ? WHERE id = ?`,
-			now, nextArg, due[i].ID,
+			`UPDATE todos SET last_reminded_at = ?, next_remind_at = ?, remind_count = ? WHERE id = ?`,
+			now, nextArg, newCount, due[i].ID,
 		); err != nil {
 			return nil, err
 		}
 		last := now
 		due[i].LastRemindedAt = &last
 		due[i].NextRemindAt = nextPtr
+		due[i].RemindCount = newCount
 	}
 
 	if _, err := s.db.Exec(`COMMIT`); err != nil {
@@ -736,7 +810,7 @@ func (s *Store) ClaimDueTodos(now int64) ([]Todo, error) {
 }
 
 func (s *Store) GetChannelsConfig() (ChannelsConfig, error) {
-	var cfg ChannelsConfig
+	cfg := DefaultChannelsConfig()
 	var raw string
 	err := s.db.QueryRow(`SELECT value FROM settings WHERE key = 'channels_config'`).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -746,6 +820,21 @@ func (s *Store) GetChannelsConfig() (ChannelsConfig, error) {
 		return cfg, err
 	}
 	_ = json.Unmarshal([]byte(raw), &cfg)
+	if cfg.Email.SMTPPort <= 0 {
+		cfg.Email.SMTPPort = 465
+	}
+	if cfg.Email.BombBurst <= 0 {
+		cfg.Email.BombBurst = 1
+	}
+	if cfg.Wechat.Provider == "" {
+		cfg.Wechat.Provider = "serverchan"
+	}
+	if cfg.Escalation.EmailBombStartLevel <= 0 {
+		cfg.Escalation.EmailBombStartLevel = 1
+	}
+	if cfg.Escalation.EmailBombBurst <= 0 {
+		cfg.Escalation.EmailBombBurst = 1
+	}
 	return cfg, nil
 }
 

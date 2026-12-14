@@ -603,7 +603,8 @@ func (s *Server) handleSaveChannels(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleTestChannels(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Channels *store.ChannelsConfig `json:"channels"`
+		Channels  *store.ChannelsConfig `json:"channels"`
+		ForceBomb bool                  `json:"forceBomb"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
@@ -620,10 +621,20 @@ func (s *Server) handleTestChannels(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	title := "fuck-adhd 测试提醒"
+	msgBody := "多端推送通道测试成功，现在这个提醒是通的。"
+	remindCount := 1
+	if body.ForceBomb {
+		title = "🚨🔥 [Lv.3 模拟轰炸测试] 立刻动起来，只做前 60 秒！"
+		msgBody = "这是一次 ADHD 痛感轰炸测试：邮件连发 + 钉钉 @人 + 微信强提醒全部已点火。"
+		remindCount = 3
+	}
 	results := notify.Dispatch(r.Context(), notify.Params{
-		Title:          "fuck-adhd 测试提醒",
-		Body:           "多端推送通道测试成功，现在这个提醒是通的。",
+		Title:          title,
+		Body:           msgBody,
 		TodoID:         nil,
+		RemindCount:    remindCount,
+		ForceBomb:      body.ForceBomb,
 		ChannelsConfig: cfg,
 		Hub:            s.hub,
 		Store:          s.store,

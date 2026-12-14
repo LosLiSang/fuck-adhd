@@ -33,6 +33,8 @@ pub struct Todo {
     pub title: String,
     pub status: String,
     pub remind_interval_min: i64,
+    #[serde(default)]
+    pub remind_count: i64,
     pub next_remind_at: Option<i64>,
     pub created_at: i64,
 }

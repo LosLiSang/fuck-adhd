@@ -212,6 +212,8 @@
     .field input[type="text"],
     .field input[type="password"],
     .field input[type="url"],
+    .field input[type="number"],
+    .field select,
     .field textarea {
       width: 100%;
       border: 2px solid var(--ink);
@@ -508,29 +510,97 @@
       <div class="grid-2">
         <div class="card">
           <div class="card-head">
-            <h2 class="card-title">多平台提醒通道配置</h2>
+            <h2 class="card-title">ADHD 痛感提醒与轰炸通道</h2>
             <div class="actions">
-              <button class="btn btn-cyan" onclick="testChannels()">发送测试推送</button>
+              <button class="btn btn-cyan" onclick="testChannels(false)">普通测试</button>
+              <button class="btn btn-red" onclick="testChannels(true)">🔥 模拟 Lv.3 轰炸测试</button>
               <button class="btn btn-primary" onclick="saveChannels()">保存通道</button>
             </div>
           </div>
+
           <div class="checks">
-            <label><input type="checkbox" id="ch-ntfy-en" /> ntfy</label>
-            <label><input type="checkbox" id="ch-gotify-en" /> Gotify</label>
-            <label><input type="checkbox" id="ch-feishu-en" /> 飞书机器人</label>
+            <label><input type="checkbox" id="ch-email-en" /> 📧 邮件轰炸</label>
+            <label><input type="checkbox" id="ch-ding-en" /> 📱 钉钉强提醒</label>
+            <label><input type="checkbox" id="ch-wechat-en" /> 💬 个人微信</label>
             <label><input type="checkbox" id="ch-wecom-en" /> 企业微信</label>
-            <label><input type="checkbox" id="ch-ding-en" /> 钉钉</label>
-            <label><input type="checkbox" id="ch-wh-en" /> 通用 Webhook</label>
+            <label><input type="checkbox" id="ch-esc-en" /> 递进轰炸策略</label>
+            <label><input type="checkbox" id="ch-esc-accel" /> 忽略自动加速</label>
           </div>
-          <div class="field"><label>ntfy Topic URL</label><input type="url" id="ch-ntfy-url" placeholder="https://ntfy.sh/my-adhd-topic" /></div>
-          <div class="field"><label>ntfy Bearer Token (可选)</label><input type="password" id="ch-ntfy-tok" /></div>
-          <div class="field"><label>Gotify URL</label><input type="url" id="ch-gotify-url" placeholder="https://gotify.example.com" /></div>
-          <div class="field"><label>Gotify App Token</label><input type="password" id="ch-gotify-tok" /></div>
-          <div class="field"><label>飞书 Webhook URL</label><input type="url" id="ch-feishu-url" /></div>
-          <div class="field"><label>企业微信 Webhook URL</label><input type="url" id="ch-wecom-url" /></div>
-          <div class="field"><label>钉钉 Webhook URL</label><input type="url" id="ch-ding-url" /></div>
-          <div class="field"><label>通用 Webhook URL</label><input type="url" id="ch-wh-url" /></div>
-          <div class="field"><label>通用 Webhook Headers (JSON)</label><input type="text" id="ch-wh-hdr" placeholder='{"Authorization":"Bearer ..."}' /></div>
+
+          <div style="border:2px solid var(--ink);background:#FEF08A;padding:10px;margin-bottom:12px;">
+            <strong style="font-size:13px;">🔥 ADHD 递进升级策略（痛感防拖延）</strong>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+              <div class="field" style="margin:0"><label>第几次提醒启动邮件轰炸 (1~5)</label><input type="number" min="1" max="5" id="ch-esc-start" value="1" /></div>
+              <div class="field" style="margin:0"><label>Lv.3 邮件连发轰炸封数 (1~5)</label><input type="number" min="1" max="5" id="ch-esc-burst" value="3" /></div>
+              <div class="field" style="margin:0"><label>免打扰开始 (可选 HH:MM)</label><input type="text" id="ch-esc-qs" placeholder="23:30" /></div>
+              <div class="field" style="margin:0"><label>免打扰结束 (可选 HH:MM)</label><input type="text" id="ch-esc-qe" placeholder="08:00" /></div>
+            </div>
+          </div>
+
+          <div style="border:2px solid var(--ink);padding:10px;margin-bottom:12px;background:#FFF;">
+            <strong style="font-size:13px;">📧 SMTP 邮件轰炸（独立 Message-ID + 高优先级 HTML）</strong>
+            <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:8px;">
+              <div class="field"><label>SMTP Host</label><input type="text" id="ch-email-host" placeholder="smtp.qq.com / smtp.163.com" /></div>
+              <div class="field"><label>Port (465 SSL / 587 STARTTLS)</label><input type="number" id="ch-email-port" value="465" /></div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div class="field"><label>邮箱账号 Username</label><input type="text" id="ch-email-user" placeholder="you@qq.com" /></div>
+              <div class="field"><label>SMTP 授权码 / Password</label><input type="password" id="ch-email-pass" placeholder="授权码非登录密码" /></div>
+              <div class="field"><label>发件人 From（留空同账号）</label><input type="text" id="ch-email-from" placeholder="you@qq.com" /></div>
+              <div class="field"><label>收件人 To（逗号分隔多邮箱）</label><input type="text" id="ch-email-to" placeholder="you@qq.com, phone@139.com" /></div>
+            </div>
+            <div class="checks" style="margin-bottom:0">
+              <label><input type="checkbox" id="ch-email-tls" checked /> 启用 TLS/SSL</label>
+              <label>默认连发封数 <input type="number" min="1" max="5" id="ch-email-burst" value="1" style="width:56px;border:2px solid #18181B;padding:2px 6px;" /></label>
+            </div>
+          </div>
+
+          <div style="border:2px solid var(--ink);padding:10px;margin-bottom:12px;background:#FFF;">
+            <strong style="font-size:13px;">📱 钉钉机器人强提醒（支持加签 + @手机号 + Lv.2 自动 @All）</strong>
+            <div class="field" style="margin-top:8px"><label>钉钉 Webhook URL</label><input type="url" id="ch-ding-url" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..." /></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div class="field"><label>加签 Secret (SEC...)</label><input type="password" id="ch-ding-secret" placeholder="可选 SEC..." /></div>
+              <div class="field"><label>@手机号（逗号分隔）</label><input type="text" id="ch-ding-mobiles" placeholder="13800138000" /></div>
+            </div>
+            <label style="font-size:12px;font-weight:800;display:inline-flex;align-items:center;gap:6px;"><input type="checkbox" id="ch-ding-atall" /> 每次均 @所有人 (atAll)</label>
+          </div>
+
+          <div style="border:2px solid var(--ink);padding:10px;margin-bottom:12px;background:#FFF;">
+            <strong style="font-size:13px;">💬 微信提醒（个人微信推送 + 企业微信群 @人）</strong>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+              <div class="field">
+                <label>个人微信通道 Provider</label>
+                <select id="ch-wechat-provider">
+                  <option value="serverchan">Server酱 (sctapi.ftqq.com)</option>
+                  <option value="pushplus">PushPlus (pushplus.plus)</option>
+                  <option value="wxpusher">WxPusher (wxpusher.zjiecode.com)</option>
+                </select>
+              </div>
+              <div class="field"><label>SendKey / AppToken</label><input type="password" id="ch-wechat-token" placeholder="SCT... / Token" /></div>
+            </div>
+            <div class="field"><label>目标 UID / Topic（WxPusher 必填 UID；PushPlus 可填群组号）</label><input type="text" id="ch-wechat-uid" placeholder="UID_xxx" /></div>
+            <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;">
+              <div class="field"><label>企业微信 Webhook URL</label><input type="url" id="ch-wecom-url" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." /></div>
+              <div class="field"><label>企业微信 @手机号</label><input type="text" id="ch-wecom-mobiles" placeholder="13800138000" /></div>
+            </div>
+          </div>
+
+          <details class="advanced">
+            <summary>其他推送通道：ntfy / Gotify / 飞书 / 通用 Webhook</summary>
+            <div class="checks" style="margin-top:8px">
+              <label><input type="checkbox" id="ch-ntfy-en" /> ntfy</label>
+              <label><input type="checkbox" id="ch-gotify-en" /> Gotify</label>
+              <label><input type="checkbox" id="ch-feishu-en" /> 飞书机器人</label>
+              <label><input type="checkbox" id="ch-wh-en" /> 通用 Webhook</label>
+            </div>
+            <div class="field"><label>ntfy Topic URL</label><input type="url" id="ch-ntfy-url" placeholder="https://ntfy.sh/my-adhd-topic" /></div>
+            <div class="field"><label>ntfy Bearer Token (可选)</label><input type="password" id="ch-ntfy-tok" /></div>
+            <div class="field"><label>Gotify URL</label><input type="url" id="ch-gotify-url" placeholder="https://gotify.example.com" /></div>
+            <div class="field"><label>Gotify App Token</label><input type="password" id="ch-gotify-tok" /></div>
+            <div class="field"><label>飞书 Webhook URL</label><input type="url" id="ch-feishu-url" /></div>
+            <div class="field"><label>通用 Webhook URL</label><input type="url" id="ch-wh-url" /></div>
+            <div class="field"><label>通用 Webhook Headers (JSON)</label><input type="text" id="ch-wh-hdr" placeholder='{"Authorization":"Bearer ..."}' /></div>
+          </details>
         </div>
 
         <div class="card">
@@ -853,6 +923,44 @@
     async function loadChannels() {
       const resp = await api('/api/settings/channels');
       const ch = resp.channels || resp;
+      const escCfg = ch.escalation || {};
+      const email = ch.email || {};
+      const ding = ch.dingtalk || {};
+      const wechat = ch.wechat || {};
+      const wecom = ch.wecom || {};
+
+      document.getElementById('ch-esc-en').checked = escCfg.enabled !== false;
+      document.getElementById('ch-esc-accel').checked = !!escCfg.accelerateOnIgnore;
+      document.getElementById('ch-esc-start').value = escCfg.emailBombStartLevel || 1;
+      document.getElementById('ch-esc-burst').value = escCfg.emailBombBurst || 1;
+      document.getElementById('ch-esc-qs').value = escCfg.quietStart || '';
+      document.getElementById('ch-esc-qe').value = escCfg.quietEnd || '';
+
+      document.getElementById('ch-email-en').checked = !!email.enabled;
+      document.getElementById('ch-email-host').value = email.smtpHost || '';
+      document.getElementById('ch-email-port').value = email.smtpPort || 465;
+      document.getElementById('ch-email-user').value = email.username || '';
+      document.getElementById('ch-email-pass').value = email.password || '';
+      document.getElementById('ch-email-from').value = email.from || '';
+      document.getElementById('ch-email-to').value = email.to || '';
+      document.getElementById('ch-email-tls').checked = email.useTls !== false;
+      document.getElementById('ch-email-burst').value = email.bombBurst || 1;
+
+      document.getElementById('ch-ding-en').checked = !!ding.enabled;
+      document.getElementById('ch-ding-url').value = ding.webhookUrl || '';
+      document.getElementById('ch-ding-secret').value = ding.secret || '';
+      document.getElementById('ch-ding-mobiles').value = ding.atMobiles || '';
+      document.getElementById('ch-ding-atall').checked = !!ding.atAll;
+
+      document.getElementById('ch-wechat-en').checked = !!wechat.enabled;
+      document.getElementById('ch-wechat-provider').value = wechat.provider || 'serverchan';
+      document.getElementById('ch-wechat-token').value = wechat.token || '';
+      document.getElementById('ch-wechat-uid').value = wechat.uid || '';
+
+      document.getElementById('ch-wecom-en').checked = !!wecom.enabled;
+      document.getElementById('ch-wecom-url').value = wecom.webhookUrl || '';
+      document.getElementById('ch-wecom-mobiles').value = wecom.mentionedMobiles || '';
+
       document.getElementById('ch-ntfy-en').checked = !!(ch.ntfy && ch.ntfy.enabled);
       document.getElementById('ch-ntfy-url').value = (ch.ntfy && ch.ntfy.url) || '';
       document.getElementById('ch-ntfy-tok').value = (ch.ntfy && ch.ntfy.token) || '';
@@ -861,10 +969,6 @@
       document.getElementById('ch-gotify-tok').value = (ch.gotify && ch.gotify.token) || '';
       document.getElementById('ch-feishu-en').checked = !!(ch.feishu && ch.feishu.enabled);
       document.getElementById('ch-feishu-url').value = (ch.feishu && ch.feishu.webhookUrl) || '';
-      document.getElementById('ch-wecom-en').checked = !!(ch.wecom && ch.wecom.enabled);
-      document.getElementById('ch-wecom-url').value = (ch.wecom && ch.wecom.webhookUrl) || '';
-      document.getElementById('ch-ding-en').checked = !!(ch.dingtalk && ch.dingtalk.enabled);
-      document.getElementById('ch-ding-url').value = (ch.dingtalk && ch.dingtalk.webhookUrl) || '';
       document.getElementById('ch-wh-en').checked = !!(ch.webhook && ch.webhook.enabled);
       document.getElementById('ch-wh-url').value = (ch.webhook && ch.webhook.url) || '';
       document.getElementById('ch-wh-hdr').value = (ch.webhook && ch.webhook.headersJson) || '';
@@ -875,18 +979,56 @@
         ntfy: { enabled: document.getElementById('ch-ntfy-en').checked, url: document.getElementById('ch-ntfy-url').value.trim(), token: document.getElementById('ch-ntfy-tok').value.trim() },
         gotify: { enabled: document.getElementById('ch-gotify-en').checked, url: document.getElementById('ch-gotify-url').value.trim(), token: document.getElementById('ch-gotify-tok').value.trim() },
         feishu: { enabled: document.getElementById('ch-feishu-en').checked, webhookUrl: document.getElementById('ch-feishu-url').value.trim() },
-        wecom: { enabled: document.getElementById('ch-wecom-en').checked, webhookUrl: document.getElementById('ch-wecom-url').value.trim() },
-        dingtalk: { enabled: document.getElementById('ch-ding-en').checked, webhookUrl: document.getElementById('ch-ding-url').value.trim() },
+        wecom: {
+          enabled: document.getElementById('ch-wecom-en').checked,
+          webhookUrl: document.getElementById('ch-wecom-url').value.trim(),
+          mentionedMobiles: document.getElementById('ch-wecom-mobiles').value.trim(),
+        },
+        dingtalk: {
+          enabled: document.getElementById('ch-ding-en').checked,
+          webhookUrl: document.getElementById('ch-ding-url').value.trim(),
+          secret: document.getElementById('ch-ding-secret').value.trim(),
+          atMobiles: document.getElementById('ch-ding-mobiles').value.trim(),
+          atAll: document.getElementById('ch-ding-atall').checked,
+        },
+        wechat: {
+          enabled: document.getElementById('ch-wechat-en').checked,
+          provider: document.getElementById('ch-wechat-provider').value,
+          token: document.getElementById('ch-wechat-token').value.trim(),
+          uid: document.getElementById('ch-wechat-uid').value.trim(),
+        },
+        email: {
+          enabled: document.getElementById('ch-email-en').checked,
+          smtpHost: document.getElementById('ch-email-host').value.trim(),
+          smtpPort: parseInt(document.getElementById('ch-email-port').value, 10) || 465,
+          username: document.getElementById('ch-email-user').value.trim(),
+          password: document.getElementById('ch-email-pass').value,
+          from: document.getElementById('ch-email-from').value.trim(),
+          to: document.getElementById('ch-email-to').value.trim(),
+          useTls: document.getElementById('ch-email-tls').checked,
+          bombBurst: parseInt(document.getElementById('ch-email-burst').value, 10) || 1,
+        },
+        escalation: {
+          enabled: document.getElementById('ch-esc-en').checked,
+          emailBombStartLevel: parseInt(document.getElementById('ch-esc-start').value, 10) || 1,
+          emailBombBurst: parseInt(document.getElementById('ch-esc-burst').value, 10) || 1,
+          accelerateOnIgnore: document.getElementById('ch-esc-accel').checked,
+          quietStart: document.getElementById('ch-esc-qs').value.trim(),
+          quietEnd: document.getElementById('ch-esc-qe').value.trim(),
+        },
         webhook: { enabled: document.getElementById('ch-wh-en').checked, url: document.getElementById('ch-wh-url').value.trim(), headersJson: document.getElementById('ch-wh-hdr').value.trim() },
       };
       await api('/api/settings/channels', { method: 'PUT', body: JSON.stringify(payload) });
-      showToast('推送通道配置已保存');
+      showToast('ADHD 推送与轰炸通道已保存');
     }
 
-    async function testChannels() {
+    async function testChannels(forceBomb = false) {
       await saveChannels();
-      const res = await api('/api/settings/channels/test', { method: 'POST', body: '{}' });
-      showToast(`已触发测试推送 (${(res.results || []).length} 条记录)`);
+      const res = await api('/api/settings/channels/test', {
+        method: 'POST',
+        body: JSON.stringify({ forceBomb: !!forceBomb })
+      });
+      showToast(`${forceBomb ? '🔥 模拟轰炸测试' : '普通测试'}已触发 (${(res.results || []).length} 条日志)`);
       await loadPushLogs();
     }
 

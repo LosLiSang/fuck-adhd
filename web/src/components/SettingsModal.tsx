@@ -11,8 +11,28 @@ const EMPTY_CHANNELS: ChannelsConfig = {
   ntfy: { enabled: false, url: '', token: '' },
   gotify: { enabled: false, url: '', token: '' },
   feishu: { enabled: false, webhookUrl: '' },
-  wecom: { enabled: false, webhookUrl: '' },
-  dingtalk: { enabled: false, webhookUrl: '' },
+  wecom: { enabled: false, webhookUrl: '', mentionedMobiles: '' },
+  dingtalk: { enabled: false, webhookUrl: '', secret: '', atMobiles: '', atAll: false },
+  wechat: { enabled: false, provider: 'serverchan', token: '', uid: '' },
+  email: {
+    enabled: false,
+    smtpHost: '',
+    smtpPort: 465,
+    username: '',
+    password: '',
+    from: '',
+    to: '',
+    useTls: true,
+    bombBurst: 1,
+  },
+  escalation: {
+    enabled: true,
+    emailBombStartLevel: 1,
+    emailBombBurst: 1,
+    accelerateOnIgnore: false,
+    quietStart: '',
+    quietEnd: '',
+  },
   webhook: { enabled: false, url: '', headersJson: '' },
 };
 
@@ -238,8 +258,103 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                     placeholder={ph}
                     className="nb-input px-2.5 py-1.5 text-xs"
                   />
+                  {key === 'dingtalk' && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="password"
+                        value={channels.dingtalk.secret || ''}
+                        onChange={(e) =>
+                          setChannels({
+                            ...channels,
+                            dingtalk: { ...channels.dingtalk, secret: e.target.value },
+                          })
+                        }
+                        placeholder="加签 Secret (SEC...)"
+                        className="nb-input px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={channels.dingtalk.atMobiles || ''}
+                        onChange={(e) =>
+                          setChannels({
+                            ...channels,
+                            dingtalk: { ...channels.dingtalk, atMobiles: e.target.value },
+                          })
+                        }
+                        placeholder="@手机号（逗号分隔）"
+                        className="nb-input px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                  )}
+                  {key === 'wecom' && (
+                    <input
+                      type="text"
+                      value={channels.wecom.mentionedMobiles || ''}
+                      onChange={(e) =>
+                        setChannels({
+                          ...channels,
+                          wecom: { ...channels.wecom, mentionedMobiles: e.target.value },
+                        })
+                      }
+                      placeholder="企业微信 @手机号（逗号分隔）"
+                      className="nb-input px-2.5 py-1.5 text-xs"
+                    />
+                  )}
                 </div>
               ))}
+
+              <div className="nb-card p-3 flex flex-col gap-2 bg-[var(--color-slab)]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-xs">📧 邮件轰炸 + 💬 个人微信 + 🔥 痛感策略</span>
+                  <a href="/admin" className="nb-btn nb-btn-primary px-2.5 py-1 text-[11px] no-underline">
+                    去 /admin 完整配置与模拟轰炸 ↗
+                  </a>
+                </div>
+                <div className="flex flex-wrap gap-3 text-xs font-bold">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(channels.email?.enabled)}
+                      onChange={(e) =>
+                        setChannels({
+                          ...channels,
+                          email: { ...(channels.email || EMPTY_CHANNELS.email!), enabled: e.target.checked },
+                        })
+                      }
+                    />
+                    <span>邮件轰炸</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(channels.wechat?.enabled)}
+                      onChange={(e) =>
+                        setChannels({
+                          ...channels,
+                          wechat: { ...(channels.wechat || EMPTY_CHANNELS.wechat!), enabled: e.target.checked },
+                        })
+                      }
+                    />
+                    <span>个人微信 ({channels.wechat?.provider || 'serverchan'})</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={channels.escalation?.enabled !== false}
+                      onChange={(e) =>
+                        setChannels({
+                          ...channels,
+                          escalation: {
+                            ...(channels.escalation || EMPTY_CHANNELS.escalation!),
+                            enabled: e.target.checked,
+                          },
+                        })
+                      }
+                    />
+                    <span>忽略递进轰炸</span>
+                  </label>
+                </div>
+              </div>
 
               <div className="nb-card p-3 flex flex-col gap-2">
                 <label className="flex items-center gap-2 font-bold text-xs cursor-pointer">

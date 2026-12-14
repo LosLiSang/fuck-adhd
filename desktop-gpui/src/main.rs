@@ -430,6 +430,9 @@ impl FocusNoteApp {
                 let ok = this
                     .update(cx, |app, cx| {
                         win_topmost::capture_main_window();
+                        if app.floating_hud {
+                            win_topmost::ensure_floating_visible();
+                        }
 
                         let mut tray_cmds = Vec::new();
                         while let Ok(cmd) = app.tray_rx.try_recv() {
@@ -668,10 +671,13 @@ impl FocusNoteApp {
     fn toggle_floating_hud(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.floating_hud = !self.floating_hud;
         if self.floating_hud {
-            self.pinned_top = win_topmost::set_active_window_topmost(true);
+            let applied = win_topmost::set_floating_widget_mode(true);
+            self.pinned_top = applied || win_topmost::set_active_window_topmost(true);
             window.resize(size(px(368.), px(268.)));
-            self.status_msg = "悬浮 TODO 已开启".to_string();
+            self.status_msg = "桌面悬浮 TODO 已开启（无任务栏图标 · 防 Win+D）".to_string();
         } else {
+            win_topmost::set_floating_widget_mode(false);
+            self.pinned_top = false;
             window.resize(size(px(480.), px(760.)));
             self.status_msg = "已展开完整视图".to_string();
         }
@@ -785,20 +791,20 @@ impl FocusNoteApp {
                                 cx.notify();
                             })),
                         )
-                    })
-                    .child(
-                        flat_btn("btn-min", "—", p.surface, p.ink, p.hover_bg, p.border)
-                            .on_click(|_, window, _| window.minimize_window()),
-                    )
-                    .child(
-                        flat_btn("btn-close", "✕", p.surface, p.ink, p.hot_pink, p.border)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if win_topmost::hide_main_window() {
-                                    this.status_msg = "已隐藏到系统托盘".to_string();
-                                    cx.notify();
-                                }
-                            })),
-                    ),
+                        .child(
+                            flat_btn("btn-min", "—", p.surface, p.ink, p.hover_bg, p.border)
+                                .on_click(|_, window, _| window.minimize_window()),
+                        )
+                        .child(
+                            flat_btn("btn-close", "✕", p.surface, p.ink, p.hot_pink, p.border)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if win_topmost::hide_main_window() {
+                                        this.status_msg = "已隐藏到系统托盘".to_string();
+                                        cx.notify();
+                                    }
+                                })),
+                        )
+                    }),
             )
     }
 
@@ -857,11 +863,31 @@ impl FocusNoteApp {
                                     )
                                     .child(
                                         div()
-                                            .font_family(MONO_FONT)
-                                            .text_xs()
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(if urgent { p.hot_pink } else { p.muted })
-                                            .child(cd_text),
+                                            .h_flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .child(
+                                                div()
+                                                    .font_family(MONO_FONT)
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .text_color(if urgent { p.hot_pink } else { p.muted })
+                                                    .child(cd_text),
+                                            )
+                                            .when(t.remind_count > 0, |d| {
+                                                d.child(
+                                                    div()
+                                                        .font_family(MONO_FONT)
+                                                        .bg(p.hot_pink)
+                                                        .text_color(rgb(0xffffff))
+                                                        .border_1()
+                                                        .border_color(p.border)
+                                                        .px_1()
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::BOLD)
+                                                        .child(format!("🔥×{}", t.remind_count)),
+                                                )
+                                            }),
                                     ),
                             )
                             .child(
@@ -1179,20 +1205,41 @@ impl FocusNoteApp {
                                                     .gap_1p5()
                                                     .child(
                                                         div()
-                                                            .font_family(MONO_FONT)
-                                                            .px_1p5()
-                                                            .py_0p5()
-                                                            .text_xs()
-                                                            .font_weight(FontWeight::BOLD)
-                                                            .bg(if urgent { p.hot_pink } else { p.surface })
-                                                            .text_color(if urgent {
-                                                                rgb(0xffffff).into()
-                                                            } else {
-                                                                p.muted
-                                                            })
-                                                            .border_1()
-                                                            .border_color(p.border)
-                                                            .child(cd_text),
+                                                            .h_flex()
+                                                            .items_center()
+                                                            .gap_1()
+                                                            .child(
+                                                                div()
+                                                                    .font_family(MONO_FONT)
+                                                                    .px_1p5()
+                                                                    .py_0p5()
+                                                                    .text_xs()
+                                                                    .font_weight(FontWeight::BOLD)
+                                                                    .bg(if urgent { p.hot_pink } else { p.surface })
+                                                                    .text_color(if urgent {
+                                                                        rgb(0xffffff).into()
+                                                                    } else {
+                                                                        p.muted
+                                                                    })
+                                                                    .border_1()
+                                                                    .border_color(p.border)
+                                                                    .child(cd_text),
+                                                            )
+                                                            .when(t.remind_count > 0, |d| {
+                                                                d.child(
+                                                                    div()
+                                                                        .font_family(MONO_FONT)
+                                                                        .bg(p.hot_pink)
+                                                                        .text_color(rgb(0xffffff))
+                                                                        .border_1()
+                                                                        .border_color(p.border)
+                                                                        .px_1p5()
+                                                                        .py_0p5()
+                                                                        .text_xs()
+                                                                        .font_weight(FontWeight::BOLD)
+                                                                        .child(format!("🔥×{}", t.remind_count)),
+                                                                )
+                                                            }),
                                                     )
                                                     .child(
                                                         div()
