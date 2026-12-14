@@ -95,6 +95,68 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+fn format_interval_short(mins: i64) -> String {
+    if mins <= 0 {
+        return "常驻".to_string();
+    }
+    if mins >= 1440 && mins % 1440 == 0 {
+        return format!("{}D", mins / 1440);
+    }
+    if mins >= 1440 {
+        let d = mins / 1440;
+        let h = (mins % 1440) / 60;
+        return if h > 0 {
+            format!("{d}D{h}H")
+        } else {
+            format!("{d}D")
+        };
+    }
+    if mins >= 60 && mins % 60 == 0 {
+        return format!("{}H", mins / 60);
+    }
+    if mins >= 60 {
+        return format!("{}H{}M", mins / 60, mins % 60);
+    }
+    format!("{mins}M")
+}
+
+fn parse_custom_interval_min(raw: &str) -> Option<i64> {
+    let s = raw.trim().to_lowercase();
+    if s.is_empty() {
+        return None;
+    }
+    let (num_str, mult) = if let Some(v) = s
+        .strip_suffix("分钟")
+        .or_else(|| s.strip_suffix("min"))
+        .or_else(|| s.strip_suffix('分'))
+        .or_else(|| s.strip_suffix('m'))
+    {
+        (v.trim(), 1.0_f64)
+    } else if let Some(v) = s
+        .strip_suffix("小时")
+        .or_else(|| s.strip_suffix("hr"))
+        .or_else(|| s.strip_suffix('时'))
+        .or_else(|| s.strip_suffix('h'))
+    {
+        (v.trim(), 60.0_f64)
+    } else if let Some(v) = s
+        .strip_suffix("day")
+        .or_else(|| s.strip_suffix('天'))
+        .or_else(|| s.strip_suffix('日'))
+        .or_else(|| s.strip_suffix('d'))
+    {
+        (v.trim(), 1440.0_f64)
+    } else {
+        (s.as_str(), 1.0_f64)
+    };
+    let val: f64 = num_str.parse().ok()?;
+    if !val.is_finite() || val <= 0.0 {
+        return None;
+    }
+    let mins = (val * mult).round() as i64;
+    Some(mins.clamp(1, 525_600))
+}
+
 fn format_countdown_mmss(next_remind_at: Option<i64>, interval_min: i64, now: i64) -> (String, bool) {
     let Some(next_at) = next_remind_at else {
         return ("常驻".to_string(), false);
@@ -104,13 +166,28 @@ fn format_countdown_mmss(next_remind_at: Option<i64>, interval_min: i64, now: i6
         return ("已到期".to_string(), true);
     }
     let total_sec = (diff_ms + 999) / 1000;
-    let mins = total_sec / 60;
+    let total_mins = total_sec / 60;
     let secs = total_sec % 60;
-    let urgent = mins < 3;
-    let label = if interval_min > 0 {
-        format!("{mins:02}:{secs:02} · {interval_min}m")
+    let urgent = total_mins < 3;
+    let time_part = if total_mins < 60 {
+        format!("{total_mins:02}:{secs:02}")
+    } else if total_mins < 1440 {
+        let h = total_mins / 60;
+        let m = total_mins % 60;
+        format!("{h}H {m:02}M")
     } else {
-        format!("{mins:02}:{secs:02}")
+        let d = total_mins / 1440;
+        let h = (total_mins % 1440) / 60;
+        if h > 0 {
+            format!("{d}D {h}H")
+        } else {
+            format!("{d}D")
+        }
+    };
+    let label = if interval_min > 0 {
+        format!("{time_part} · {}", format_interval_short(interval_min))
+    } else {
+        time_part
     };
     (label, urgent)
 }
@@ -376,6 +453,7 @@ struct FocusNoteApp {
     selected_interval: i64,
     sprint: Option<(i64, String, i64)>,
     todo_input: Entity<InputState>,
+    custom_interval_input: Entity<InputState>,
     memo_input: Entity<TextareaState>,
     sse_rx: mpsc::Receiver<SseReminder>,
     tray_rx: mpsc::Receiver<TrayCommand>,
@@ -392,6 +470,9 @@ impl FocusNoteApp {
         let todo_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("眼下只盯 1~3 件… 回车钉住")
         });
+        let custom_interval_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("自定义: 2h/2d/45m")
+        });
         let memo_input = cx.new(|cx| {
             TextareaState::new(window, cx).placeholder("想到什么写什么… 支持 #标签，Ctrl+Enter 秒存")
         });
@@ -401,6 +482,23 @@ impl FocusNoteApp {
                 this.submit_todo(window, cx);
             }
         });
+
+        let s3 = cx.subscribe_in(
+            &custom_interval_input,
+            window,
+            |this, _, event: &InputEvent, _, cx| {
+                if let InputEvent::PressEnter { .. } = event {
+                    let raw = this.custom_interval_input.read(cx).value().to_string();
+                    if let Some(mins) = parse_custom_interval_min(&raw) {
+                        this.selected_interval = mins;
+                        this.status_msg = format!("提醒间隔已设为 {}", format_interval_short(mins));
+                    } else {
+                        this.status_msg = "格式示例: 45m / 2h / 3d".to_string();
+                    }
+                    cx.notify();
+                }
+            },
+        );
 
         let s2 = cx.subscribe_in(&memo_input, window, |this, _, event: &InputEvent, window, cx| {
             if let InputEvent::PressEnter {
@@ -429,12 +527,13 @@ impl FocusNoteApp {
             selected_interval: 15,
             sprint: None,
             todo_input,
+            custom_interval_input,
             memo_input,
             sse_rx,
             tray_rx,
             main_window: window.window_handle(),
             alert_popup: None,
-            _subs: vec![s1, s2],
+            _subs: vec![s1, s2, s3],
         };
 
         app.refresh_all(cx);
@@ -684,6 +783,10 @@ impl FocusNoteApp {
         let text = self.todo_input.read(cx).value().trim().to_string();
         if text.is_empty() {
             return;
+        }
+        let custom_raw = self.custom_interval_input.read(cx).value().to_string();
+        if let Some(parsed) = parse_custom_interval_min(&custom_raw) {
+            self.selected_interval = parsed;
         }
         let interval = self.selected_interval;
         self.todo_input.update(cx, |s, cx| s.set_value("", window, cx));
@@ -1088,10 +1191,16 @@ impl FocusNoteApp {
                             .child(Input::new(&self.todo_input).appearance(false)),
                     )
                     .child(
-                        cta_btn("hud-add", "钉住", p.acid_lime, rgb(0x161614).into(), p)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.submit_todo(window, cx);
-                            })),
+                        cta_btn(
+                            "hud-add",
+                            format!("钉住·{}", format_interval_short(self.selected_interval)),
+                            p.acid_lime,
+                            rgb(0x161614).into(),
+                            p,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.submit_todo(window, cx);
+                        })),
                     ),
             )
     }
@@ -1269,24 +1378,41 @@ impl FocusNoteApp {
                                     .gap_1p5()
                                     .items_center()
                                     .children(
-                                        [(0, "不提醒"), (15, "15M"), (30, "30M"), (60, "60M")]
-                                            .into_iter()
-                                            .map(|(mins, label)| {
-                                                let active = self.selected_interval == mins;
-                                                flat_btn(
-                                                    ("chip", mins as u64),
-                                                    label,
-                                                    if active { p.ink } else { p.slab },
-                                                    if active { p.acid_lime } else { p.ink },
-                                                    p.hover_bg,
-                                                    p.border,
-                                                )
-                                                .font_family(MONO_FONT)
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.selected_interval = mins;
-                                                    cx.notify();
-                                                }))
-                                            }),
+                                        [
+                                            (15, "15M"),
+                                            (60, "1H"),
+                                            (360, "6H"),
+                                            (1440, "1D"),
+                                            (4320, "3D"),
+                                            (0, "不提醒"),
+                                        ]
+                                        .into_iter()
+                                        .map(|(mins, label)| {
+                                            let active = self.selected_interval == mins;
+                                            flat_btn(
+                                                ("chip", mins as u64),
+                                                label,
+                                                if active { p.ink } else { p.slab },
+                                                if active { p.acid_lime } else { p.ink },
+                                                p.hover_bg,
+                                                p.border,
+                                            )
+                                            .font_family(MONO_FONT)
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.selected_interval = mins;
+                                                this.custom_interval_input
+                                                    .update(cx, |s, cx| s.set_value("", window, cx));
+                                                cx.notify();
+                                            }))
+                                        }),
+                                    )
+                                    .child(
+                                        div()
+                                            .w(px(136.))
+                                            .bg(p.surface)
+                                            .border_1()
+                                            .border_color(p.border)
+                                            .child(Input::new(&self.custom_interval_input).appearance(false)),
                                     ),
                             )
                             .child(
@@ -1729,4 +1855,34 @@ fn main() {
             })
             .detach_and_log_err(cx);
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{format_interval_short, parse_custom_interval_min};
+
+    #[test]
+    fn test_parse_custom_interval_min() {
+        assert_eq!(parse_custom_interval_min("45m"), Some(45));
+        assert_eq!(parse_custom_interval_min("1H"), Some(60));
+        assert_eq!(parse_custom_interval_min("6h"), Some(360));
+        assert_eq!(parse_custom_interval_min("1D"), Some(1440));
+        assert_eq!(parse_custom_interval_min("3d"), Some(4320));
+        assert_eq!(parse_custom_interval_min("1.5h"), Some(90));
+        assert_eq!(parse_custom_interval_min("2天"), Some(2880));
+        assert_eq!(parse_custom_interval_min("30"), Some(30));
+        assert_eq!(parse_custom_interval_min(""), None);
+    }
+
+    #[test]
+    fn test_format_interval_short() {
+        assert_eq!(format_interval_short(0), "常驻");
+        assert_eq!(format_interval_short(15), "15M");
+        assert_eq!(format_interval_short(60), "1H");
+        assert_eq!(format_interval_short(360), "6H");
+        assert_eq!(format_interval_short(1440), "1D");
+        assert_eq!(format_interval_short(4320), "3D");
+        assert_eq!(format_interval_short(90), "1H30M");
+        assert_eq!(format_interval_short(2160), "1D12H");
+    }
 }

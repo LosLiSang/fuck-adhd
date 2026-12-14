@@ -16,21 +16,46 @@ interface TodoPanelProps {
 }
 
 const INTERVAL_OPTIONS = [
-  { label: '15m', value: 15 },
-  { label: '30m', value: 30 },
-  { label: '60m', value: 60 },
+  { label: '15M', value: 15 },
+  { label: '1H', value: 60 },
+  { label: '6H', value: 360 },
+  { label: '1D', value: 1440 },
+  { label: '3D', value: 4320 },
   { label: '不提醒', value: 0 },
 ];
 
+const UNIT_MULT = { m: 1, h: 60, d: 1440 } as const;
+
+function formatIntervalLabel(mins: number): string {
+  if (mins <= 0) return '不提醒';
+  if (mins >= 1440 && mins % 1440 === 0) return `${mins / 1440}D`;
+  if (mins >= 1440) {
+    const d = Math.floor(mins / 1440);
+    const h = Math.floor((mins % 1440) / 60);
+    return h > 0 ? `${d}D${h}H` : `${d}D`;
+  }
+  if (mins >= 60 && mins % 60 === 0) return `${mins / 60}H`;
+  if (mins >= 60) return `${Math.floor(mins / 60)}H${mins % 60}M`;
+  return `${mins}M`;
+}
+
 function formatCountdown(nextRemindAt: number | null, intervalMin: number, status: string, nowMs: number) {
   if (status === 'done') return { text: '已完成', urgent: false };
-  if (!nextRemindAt) return { text: '不定时提醒', urgent: false };
+  if (!nextRemindAt) return { text: '常驻不定时', urgent: false };
   const diffMs = nextRemindAt - nowMs;
   if (diffMs <= 0) return { text: '已到期，马上提醒', urgent: true };
-  const mins = Math.ceil(diffMs / 60000);
-  if (mins <= 1) return { text: '即将提醒 (<1M)', urgent: true };
-  const suffix = intervalMin > 0 ? ` · 每${intervalMin}M` : '';
-  return { text: `${mins}M 后提醒${suffix}`, urgent: mins <= 3 };
+  const totalMins = Math.ceil(diffMs / 60000);
+  const suffix = intervalMin > 0 ? ` · 每${formatIntervalLabel(intervalMin)}` : '';
+  if (totalMins <= 1) return { text: `即将提醒 (<1M)${suffix}`, urgent: true };
+  if (totalMins < 60) return { text: `${totalMins}M 后${suffix}`, urgent: totalMins <= 3 };
+  if (totalMins < 1440) {
+    const h = Math.floor(totalMins / 60);
+    const m = totalMins % 60;
+    return { text: `${h}H ${m}M 后${suffix}`, urgent: false };
+  }
+  const d = Math.floor(totalMins / 1440);
+  const h = Math.floor((totalMins % 1440) / 60);
+  return { text: h > 0 ? `${d}D ${h}H 后${suffix}` : `${d}D 后${suffix}`, urgent: false };
 }
 
 export function TodoPanel({
@@ -48,6 +73,18 @@ export function TodoPanel({
 }: TodoPanelProps) {
   const [title, setTitle] = useState('');
   const [intervalMin, setIntervalMin] = useState<number>(15);
+  const [customVal, setCustomVal] = useState('');
+  const [customUnit, setCustomUnit] = useState<'m' | 'h' | 'd'>('h');
+
+  const updateCustom = (rawVal: string, unit: 'm' | 'h' | 'd') => {
+    setCustomVal(rawVal);
+    setCustomUnit(unit);
+    if (rawVal.trim() === '') return;
+    const n = Number(rawVal);
+    if (!Number.isNaN(n) && n > 0) {
+      setIntervalMin(Math.min(525600, Math.max(1, Math.round(n * UNIT_MULT[unit]))));
+    }
+  };
 
   const openCount = todos.filter((t) => t.status === 'open').length;
 
@@ -99,14 +136,17 @@ export function TodoPanel({
 
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="提醒间隔">
           {INTERVAL_OPTIONS.map((opt) => {
-            const active = intervalMin === opt.value;
+            const active = customVal === '' && intervalMin === opt.value;
             return (
               <button
                 key={opt.value}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setIntervalMin(opt.value)}
-                className={`nb-btn px-2.5 py-1 text-xs ${
+                onClick={() => {
+                  setIntervalMin(opt.value);
+                  setCustomVal('');
+                }}
+                className={`nb-btn px-2 py-1 text-xs ${
                   active ? '!bg-[var(--color-ink)] !text-[var(--color-acid-lime)]' : ''
                 }`}
               >
@@ -114,6 +154,28 @@ export function TodoPanel({
               </button>
             );
           })}
+          <div className="inline-flex items-center gap-1">
+            <input
+              type="number"
+              min={0.5}
+              step="any"
+              placeholder="自定义"
+              aria-label="自定义提醒数值"
+              value={customVal}
+              onChange={(e) => updateCustom(e.target.value, customUnit)}
+              className="nb-input w-[64px] px-1.5 py-1 text-xs"
+            />
+            <select
+              aria-label="自定义提醒单位"
+              value={customUnit}
+              onChange={(e) => updateCustom(customVal, e.target.value as 'm' | 'h' | 'd')}
+              className="nb-input px-1.5 py-1 text-xs font-bold"
+            >
+              <option value="m">分</option>
+              <option value="h">时</option>
+              <option value="d">天</option>
+            </select>
+          </div>
         </div>
       </form>
 

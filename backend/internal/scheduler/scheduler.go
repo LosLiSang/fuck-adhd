@@ -111,6 +111,21 @@ func (s *Scheduler) Tick(ctx context.Context, nowMs int64) ([]DispatchedItem, er
 	return dispatched, nil
 }
 
+func formatIntervalCN(mins int) string {
+	switch {
+	case mins >= 1440 && mins%1440 == 0:
+		return fmt.Sprintf("%d 天", mins/1440)
+	case mins >= 1440:
+		return fmt.Sprintf("%d 天 %d 小时", mins/1440, (mins%1440)/60)
+	case mins >= 60 && mins%60 == 0:
+		return fmt.Sprintf("%d 小时", mins/60)
+	case mins >= 60:
+		return fmt.Sprintf("%d 小时 %d 分钟", mins/60, mins%60)
+	default:
+		return fmt.Sprintf("%d 分钟", mins)
+	}
+}
+
 func formatEscalatedCopy(todo store.Todo) (string, string) {
 	switch {
 	case todo.RemindCount >= 3:
@@ -122,7 +137,7 @@ func formatEscalatedCopy(todo store.Todo) (string, string) {
 	default:
 		body := "到点提醒 · 点开处理或延后"
 		if todo.RemindIntervalMin > 0 {
-			body = fmt.Sprintf("每 %d 分钟提醒 · 点开处理或再延后", todo.RemindIntervalMin)
+			body = fmt.Sprintf("每 %s提醒 · 点开处理或再延后", formatIntervalCN(todo.RemindIntervalMin))
 		}
 		return "提醒：" + todo.Title, body
 	}

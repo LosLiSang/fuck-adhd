@@ -775,6 +775,15 @@
     function esc(str) {
       return String(str || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     }
+    function fmtInterval(mins) {
+      const m = Number(mins) || 0;
+      if (m <= 0) return '常驻';
+      if (m >= 1440 && m % 1440 === 0) return (m / 1440) + 'D';
+      if (m >= 1440) return Math.floor(m / 1440) + 'D' + Math.floor((m % 1440) / 60) + 'H';
+      if (m >= 60 && m % 60 === 0) return (m / 60) + 'H';
+      if (m >= 60) return Math.floor(m / 60) + 'H' + (m % 60) + 'M';
+      return m + 'M';
+    }
 
     function setBadge(id, enabled, dryRun, hasBridge) {
       const el = document.getElementById(id);
@@ -1116,7 +1125,7 @@
       document.getElementById('todosBody').innerHTML = todos.length ? todos.map(t => `<tr>
         <td class="mono">#${t.id}</td>
         <td>${esc(t.title)}</td>
-        <td><span class="badge ${t.status === 'open' ? 'badge-warn' : 'badge-ok'}">${t.status}</span> <small>${t.remind_interval_min}m</small></td>
+        <td><span class="badge ${t.status === 'open' ? 'badge-warn' : 'badge-ok'}">${t.status}</span> <small>${fmtInterval(t.remind_interval_min)}</small></td>
         <td>
           ${t.status === 'open' ? `<button class="btn btn-green" onclick="completeTodo(${t.id})">完成</button>` : ''}
           <button class="btn btn-red" onclick="deleteTodo(${t.id})">删</button>
