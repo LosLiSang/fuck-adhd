@@ -38,15 +38,13 @@ mod imp {
     const TPM_BOTTOMALIGN: u32 = 0x0020;
     const TPM_RETURNCMD: u32 = 0x0100;
 
-    const DIB_RGB_COLORS: u32 = 0;
-    const BI_RGB: u32 = 0;
-
     const CMD_SHOW: usize = 1001;
     const CMD_TOGGLE_HUD: usize = 1002;
     const CMD_TEST_ALERT: usize = 1003;
     const CMD_QUIT: usize = 1004;
 
     const TRAY_UID: u32 = 1;
+    const TRAY_ICON_PNG: &[u8] = include_bytes!("../assets/icon-32.png");
 
     static TRAY_TX: OnceLock<mpsc::Sender<TrayCommand>> = OnceLock::new();
     static TRAY_WND: AtomicIsize = AtomicIsize::new(0);
@@ -105,30 +103,6 @@ mod imp {
         h_balloon_icon: *mut c_void,
     }
 
-    #[repr(C)]
-    struct BITMAPINFOHEADER {
-        bi_size: u32,
-        bi_width: i32,
-        bi_height: i32,
-        bi_planes: u16,
-        bi_bit_count: u16,
-        bi_compression: u32,
-        bi_size_image: u32,
-        bi_x_pels_per_meter: i32,
-        bi_y_pels_per_meter: i32,
-        bi_clr_used: u32,
-        bi_clr_important: u32,
-    }
-
-    #[repr(C)]
-    struct ICONINFO {
-        f_icon: i32,
-        x_hotspot: u32,
-        y_hotspot: u32,
-        hbm_mask: *mut c_void,
-        hbm_color: *mut c_void,
-    }
-
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetModuleHandleW(lp_module_name: *const u16) -> *mut c_void;
@@ -181,30 +155,16 @@ mod imp {
             prc_rect: *const c_void,
         ) -> i32;
         fn DestroyMenu(h_menu: *mut c_void) -> i32;
-        fn CreateIconIndirect(piconinfo: *const ICONINFO) -> *mut c_void;
+        fn CreateIconFromResourceEx(
+            presbits: *const u8,
+            dw_res_size: u32,
+            f_icon: i32,
+            dw_ver: u32,
+            cx_desired: i32,
+            cy_desired: i32,
+            flags: u32,
+        ) -> *mut c_void;
         fn DestroyIcon(h_icon: *mut c_void) -> i32;
-        fn GetDC(hwnd: *mut c_void) -> *mut c_void;
-        fn ReleaseDC(hwnd: *mut c_void, hdc: *mut c_void) -> i32;
-    }
-
-    #[link(name = "gdi32")]
-    unsafe extern "system" {
-        fn CreateDIBSection(
-            hdc: *mut c_void,
-            pbmi: *const BITMAPINFOHEADER,
-            usage: u32,
-            ppv_bits: *mut *mut c_void,
-            h_section: *mut c_void,
-            offset: u32,
-        ) -> *mut c_void;
-        fn CreateBitmap(
-            n_width: i32,
-            n_height: i32,
-            n_planes: u32,
-            n_bit_count: u32,
-            lp_bits: *const c_void,
-        ) -> *mut c_void;
-        fn DeleteObject(ho: *mut c_void) -> i32;
     }
 
     #[link(name = "shell32")]
@@ -224,117 +184,17 @@ mod imp {
         buf
     }
 
-    fn in_rect(x: i32, y: i32, rx: i32, ry: i32, rw: i32, rh: i32) -> bool {
-        x >= rx && x < rx + rw && y >= ry && y < ry + rh
-    }
-
-    fn create_neobrutal_tray_icon() -> *mut c_void {
-        const SIZE: i32 = 32;
+    fn create_tray_icon_from_png() -> *mut c_void {
         unsafe {
-            let hdc = GetDC(core::ptr::null_mut());
-            let bmi = BITMAPINFOHEADER {
-                bi_size: core::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                bi_width: SIZE,
-                bi_height: -SIZE, // top-down BGRA
-                bi_planes: 1,
-                bi_bit_count: 32,
-                bi_compression: BI_RGB,
-                bi_size_image: 0,
-                bi_x_pels_per_meter: 0,
-                bi_y_pels_per_meter: 0,
-                bi_clr_used: 0,
-                bi_clr_important: 0,
-            };
-            let mut bits: *mut c_void = core::ptr::null_mut();
-            let hbm_color = CreateDIBSection(
-                hdc,
-                &bmi,
-                DIB_RGB_COLORS,
-                &mut bits,
-                core::ptr::null_mut(),
+            CreateIconFromResourceEx(
+                TRAY_ICON_PNG.as_ptr(),
+                TRAY_ICON_PNG.len() as u32,
+                1,
+                0x0003_0000,
+                32,
+                32,
                 0,
-            );
-            ReleaseDC(core::ptr::null_mut(), hdc);
-            if hbm_color.is_null() || bits.is_null() {
-                return core::ptr::null_mut();
-            }
-
-            let pixels = core::slice::from_raw_parts_mut(bits as *mut u8, (SIZE * SIZE * 4) as usize);
-            for y in 0..SIZE {
-                for x in 0..SIZE {
-                    // BGRA
-                    let mut b = 255u8;
-                    let mut g = 255u8;
-                    let mut r = 255u8;
-
-                    // Outer black border (3px)
-                    if x < 3 || x >= SIZE - 3 || y < 3 || y >= SIZE - 3 {
-                        b = 0;
-                        g = 0;
-                        r = 0;
-                    }
-                    // Acid lime square top-left
-                    if in_rect(x, y, 6, 6, 9, 9) {
-                        let border = x < 8 || x >= 13 || y < 8 || y >= 13;
-                        if border {
-                            b = 0;
-                            g = 0;
-                            r = 0;
-                        } else {
-                            b = 0;
-                            g = 255;
-                            r = 200;
-                        }
-                    }
-                    // Top-right black line
-                    if in_rect(x, y, 17, 6, 9, 4) {
-                        b = 0;
-                        g = 0;
-                        r = 0;
-                    }
-                    // Hot pink pill
-                    if in_rect(x, y, 17, 12, 8, 3) {
-                        b = 107;
-                        g = 45;
-                        r = 255;
-                    }
-                    // Cyan bottom bar
-                    if in_rect(x, y, 6, 18, 20, 4) {
-                        b = 255;
-                        g = 212;
-                        r = 0;
-                    }
-                    // Bottom black line
-                    if in_rect(x, y, 6, 24, 15, 2) {
-                        b = 0;
-                        g = 0;
-                        r = 0;
-                    }
-
-                    let idx = ((y * SIZE + x) * 4) as usize;
-                    pixels[idx] = b;
-                    pixels[idx + 1] = g;
-                    pixels[idx + 2] = r;
-                    pixels[idx + 3] = 255;
-                }
-            }
-
-            let mask_bits = [0u8; (32 * 32 / 8) as usize];
-            let hbm_mask = CreateBitmap(SIZE, SIZE, 1, 1, mask_bits.as_ptr() as *const c_void);
-
-            let info = ICONINFO {
-                f_icon: 1,
-                x_hotspot: 0,
-                y_hotspot: 0,
-                hbm_mask,
-                hbm_color,
-            };
-            let hicon = CreateIconIndirect(&info);
-            if !hbm_mask.is_null() {
-                DeleteObject(hbm_mask);
-            }
-            DeleteObject(hbm_color);
-            hicon
+            )
         }
     }
 
@@ -403,12 +263,7 @@ mod imp {
                     }
                     0
                 }
-                WM_CLOSE => {
-                    remove_tray_icon_only(hwnd);
-                    PostQuitMessage(0);
-                    0
-                }
-                WM_DESTROY => {
+                WM_CLOSE | WM_DESTROY => {
                     remove_tray_icon_only(hwnd);
                     PostQuitMessage(0);
                     0
@@ -476,7 +331,10 @@ mod imp {
             TRAY_WND.store(hwnd as isize, Ordering::SeqCst);
             win_topmost::register_tray_hwnd(hwnd as isize);
 
-            let hicon = create_neobrutal_tray_icon();
+            let hicon = create_tray_icon_from_png();
+            if hicon.is_null() {
+                eprintln!("[FocusNote][Tray] failed to decode tray PNG icon");
+            }
             TRAY_ICON.store(hicon as isize, Ordering::SeqCst);
 
             let mut nid: NOTIFYICONDATAW = core::mem::zeroed();
@@ -487,7 +345,9 @@ mod imp {
             nid.u_callback_message = WM_TRAYICON;
             nid.h_icon = hicon;
             nid.sz_tip = copy_tip("FocusNote · 眼前的事 & 随手记");
-            Shell_NotifyIconW(NIM_ADD, &mut nid);
+            if Shell_NotifyIconW(NIM_ADD, &mut nid) == 0 {
+                eprintln!("[FocusNote][Tray] Shell_NotifyIconW(NIM_ADD) failed");
+            }
 
             let mut msg: MSG = core::mem::zeroed();
             while GetMessageW(&mut msg, core::ptr::null_mut(), 0, 0) > 0 {

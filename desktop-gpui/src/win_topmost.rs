@@ -1,7 +1,7 @@
 #[cfg(target_os = "windows")]
 mod imp {
     use core::ffi::c_void;
-    use std::sync::atomic::{AtomicIsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
     const HWND_TOPMOST: isize = -1;
     const HWND_NOTOPMOST: isize = -2;
@@ -12,9 +12,16 @@ mod imp {
     const SW_SHOW: i32 = 5;
     const SW_RESTORE: i32 = 9;
     const MB_ICONASTERISK: u32 = 0x0000_0040;
+    const WM_SETICON: u32 = 0x0080;
+    const ICON_SMALL: usize = 0;
+    const ICON_BIG: usize = 1;
+
+    const ICON_32_PNG: &[u8] = include_bytes!("../assets/icon-32.png");
+    const ICON_64_PNG: &[u8] = include_bytes!("../assets/icon-64.png");
 
     static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
     static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
+    static ICON_APPLIED: AtomicBool = AtomicBool::new(false);
 
     #[link(name = "user32")]
     unsafe extern "system" {
@@ -39,6 +46,16 @@ mod imp {
             cy: i32,
             flags: u32,
         ) -> i32;
+        fn SendMessageW(hwnd: *mut c_void, msg: u32, w_param: usize, l_param: isize) -> isize;
+        fn CreateIconFromResourceEx(
+            presbits: *const u8,
+            dw_res_size: u32,
+            f_icon: i32,
+            dw_ver: u32,
+            cx_desired: i32,
+            cy_desired: i32,
+            flags: u32,
+        ) -> *mut c_void;
         fn MessageBeep(u_type: u32) -> i32;
     }
 
@@ -73,10 +90,44 @@ mod imp {
         TRAY_HWND.store(hwnd, Ordering::SeqCst);
     }
 
+    unsafe fn apply_window_icons_once(hwnd: *mut c_void) {
+        if hwnd.is_null() || ICON_APPLIED.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        unsafe {
+            let small_icon = CreateIconFromResourceEx(
+                ICON_32_PNG.as_ptr(),
+                ICON_32_PNG.len() as u32,
+                1,
+                0x0003_0000,
+                32,
+                32,
+                0,
+            );
+            if !small_icon.is_null() {
+                SendMessageW(hwnd, WM_SETICON, ICON_SMALL, small_icon as isize);
+            }
+
+            let big_icon = CreateIconFromResourceEx(
+                ICON_64_PNG.as_ptr(),
+                ICON_64_PNG.len() as u32,
+                1,
+                0x0003_0000,
+                64,
+                64,
+                0,
+            );
+            if !big_icon.is_null() {
+                SendMessageW(hwnd, WM_SETICON, ICON_BIG, big_icon as isize);
+            }
+        }
+    }
+
     fn find_or_cached_main_window() -> *mut c_void {
         unsafe {
             let cached = MAIN_HWND.load(Ordering::SeqCst) as *mut c_void;
             if !cached.is_null() && IsWindow(cached) != 0 {
+                apply_window_icons_once(cached);
                 return cached;
             }
 
@@ -90,6 +141,7 @@ mod imp {
             EnumWindows(enum_proc, (&mut state as *mut SearchState) as isize);
             if !state.found.is_null() {
                 MAIN_HWND.store(state.found as isize, Ordering::SeqCst);
+                apply_window_icons_once(state.found);
                 return state.found;
             }
 
@@ -99,6 +151,7 @@ mod imp {
                 GetWindowThreadProcessId(fg, &mut fg_pid);
                 if fg_pid == pid {
                     MAIN_HWND.store(fg as isize, Ordering::SeqCst);
+                    apply_window_icons_once(fg);
                     return fg;
                 }
             }
@@ -106,6 +159,7 @@ mod imp {
             let active = GetActiveWindow();
             if !active.is_null() && (active as isize) != tray_hwnd {
                 MAIN_HWND.store(active as isize, Ordering::SeqCst);
+                apply_window_icons_once(active);
                 return active;
             }
             core::ptr::null_mut()
