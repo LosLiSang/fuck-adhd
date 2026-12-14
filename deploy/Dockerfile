@@ -15,20 +15,20 @@ COPY backend/go.mod backend/go.sum* ./
 RUN go mod download
 COPY backend/ ./
 COPY --from=web-builder /app/backend/webdist/dist ./webdist/dist
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /focus-note ./cmd/server
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /fuck-adhd ./cmd/server
 
 # Stage 3: Minimal runtime image
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
-COPY --from=go-builder /focus-note /app/focus-note
+COPY --from=go-builder /fuck-adhd /app/fuck-adhd
 RUN mkdir -p /app/data
 
 ENV PORT=3456
 ENV HOST=0.0.0.0
-ENV DB_PATH=/app/data/focus-note.db
+ENV DB_PATH=/app/data/fuck-adhd.db
 
 EXPOSE 3456
 VOLUME ["/app/data"]
 
-CMD ["/app/focus-note"]
+CMD ["/app/fuck-adhd"]

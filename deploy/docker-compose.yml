@@ -1,9 +1,9 @@
 services:
-  focus-note:
+  fuck-adhd:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    container_name: focus-note
+    container_name: fuck-adhd
     restart: unless-stopped
     ports:
       - "3456:3456"
@@ -12,7 +12,7 @@ services:
     environment:
       PORT: "3456"
       HOST: "0.0.0.0"
-      DB_PATH: "/app/data/focus-note.db"
+      DB_PATH: "/app/data/fuck-adhd.db"
       AUTH_TOKEN: "${AUTH_TOKEN:-}"
       ENABLE_SCHEDULER: "${ENABLE_SCHEDULER:-true}"
       APP_URL: "${APP_URL:-}"

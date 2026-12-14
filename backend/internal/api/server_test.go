@@ -15,11 +15,11 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/LosLiSang/focus-note/backend/internal/api"
-	"github.com/LosLiSang/focus-note/backend/internal/config"
-	"github.com/LosLiSang/focus-note/backend/internal/scheduler"
-	"github.com/LosLiSang/focus-note/backend/internal/sse"
-	"github.com/LosLiSang/focus-note/backend/internal/store"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/api"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/config"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/scheduler"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/sse"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/store"
 )
 
 func setupTestServer(t *testing.T, authToken string) (*api.Server, *httptest.Server) {
@@ -34,7 +34,7 @@ func setupTestServer(t *testing.T, authToken string) (*api.Server, *httptest.Ser
 	fakeDist := fstest.MapFS{
 		"dist/index.html":    {Data: []byte("<html><body>ok</body></html>")},
 		"dist/sw.js":         {Data: []byte("// sw")},
-		"dist/manifest.json": {Data: []byte(`{"short_name":"FocusNote"}`)},
+		"dist/manifest.json": {Data: []byte(`{"short_name":"fuck-adhd"}`)},
 	}
 	cfg := config.Config{
 		Port:            "0",

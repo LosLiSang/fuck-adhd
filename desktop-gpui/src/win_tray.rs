@@ -213,10 +213,10 @@ mod imp {
             if hmenu.is_null() {
                 return;
             }
-            let w_show = to_wide("打开 FocusNote");
+            let w_show = to_wide("打开 fuck-adhd");
             let w_hud = to_wide("切换悬浮 TODO");
             let w_test = to_wide("发送测试常驻通知");
-            let w_quit = to_wide("退出 FocusNote");
+            let w_quit = to_wide("退出 fuck-adhd");
 
             AppendMenuW(hmenu, MF_STRING, CMD_SHOW, w_show.as_ptr());
             AppendMenuW(hmenu, MF_STRING, CMD_TOGGLE_HUD, w_hud.as_ptr());
@@ -294,8 +294,8 @@ mod imp {
 
         std::thread::spawn(|| unsafe {
             let h_instance = GetModuleHandleW(core::ptr::null());
-            let class_name = to_wide("FocusNoteTrayWindowClass");
-            let window_name = to_wide("FocusNoteTrayHelper");
+            let class_name = to_wide("FuckAdhdTrayWindowClass");
+            let window_name = to_wide("FuckAdhdTrayHelper");
 
             let wc = WNDCLASSW {
                 style: 0,
@@ -333,7 +333,7 @@ mod imp {
 
             let hicon = create_tray_icon_from_png();
             if hicon.is_null() {
-                eprintln!("[FocusNote][Tray] failed to decode tray PNG icon");
+                eprintln!("[fuck-adhd][Tray] failed to decode tray PNG icon");
             }
             TRAY_ICON.store(hicon as isize, Ordering::SeqCst);
 
@@ -344,9 +344,9 @@ mod imp {
             nid.u_flags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
             nid.u_callback_message = WM_TRAYICON;
             nid.h_icon = hicon;
-            nid.sz_tip = copy_tip("FocusNote · 眼前的事 & 随手记");
+            nid.sz_tip = copy_tip("fuck-adhd · 眼前的事 & 随手记");
             if Shell_NotifyIconW(NIM_ADD, &mut nid) == 0 {
-                eprintln!("[FocusNote][Tray] Shell_NotifyIconW(NIM_ADD) failed");
+                eprintln!("[fuck-adhd][Tray] Shell_NotifyIconW(NIM_ADD) failed");
             }
 
             let mut msg: MSG = core::mem::zeroed();

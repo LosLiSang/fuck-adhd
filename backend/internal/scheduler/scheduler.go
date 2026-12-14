@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/LosLiSang/focus-note/backend/internal/notify"
-	"github.com/LosLiSang/focus-note/backend/internal/sse"
-	"github.com/LosLiSang/focus-note/backend/internal/store"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/notify"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/sse"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/store"
 )
 
 type DispatchedItem struct {
@@ -59,7 +59,7 @@ func (s *Scheduler) loop() {
 			return
 		case <-ticker.C:
 			if _, err := s.Tick(context.Background(), time.Now().UnixMilli()); err != nil {
-				log.Printf("[FocusNote][Scheduler] tick error: %v", err)
+				log.Printf("[fuck-adhd][Scheduler] tick error: %v", err)
 			}
 		}
 	}

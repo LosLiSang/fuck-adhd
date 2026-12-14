@@ -87,7 +87,8 @@ struct SyndicateReq<'a> {
 }
 
 pub fn default_base_url() -> String {
-    std::env::var("FOCUS_NOTE_URL")
+    std::env::var("FUCK_ADHD_URL")
+        .or_else(|_| std::env::var("FOCUS_NOTE_URL"))
         .ok()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "http://localhost:3456".to_string())

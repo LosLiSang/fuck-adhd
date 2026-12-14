@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/LosLiSang/focus-note/backend/internal/sse"
-	"github.com/LosLiSang/focus-note/backend/internal/store"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/sse"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/store"
 )
 
 type ChannelResult struct {
@@ -92,7 +92,7 @@ func Dispatch(ctx context.Context, p Params) []ChannelResult {
 	}
 	results = append(results, ChannelResult{Channel: "sse", Ok: true, Detail: sseDetail})
 
-	log.Printf("[FocusNote][Notify] %s | %s | %s (SSE clients: %d)",
+	log.Printf("[fuck-adhd][Notify] %s | %s | %s (SSE clients: %d)",
 		time.UnixMilli(now).UTC().Format(time.RFC3339), p.Title, p.Body, clients)
 
 	type task struct {

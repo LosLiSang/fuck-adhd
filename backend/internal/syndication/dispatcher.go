@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LosLiSang/focus-note/backend/internal/store"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/store"
 )
 
 var ValidPlatforms = map[string]bool{
@@ -73,7 +73,7 @@ func SyndicateMemo(ctx context.Context, st *store.Store, memo *store.Memo, platf
 		if pc.DryRun || !pc.Enabled {
 			if pc.DryRun {
 				mockURL := fmt.Sprintf("https://example.invalid/%s/mock/%d", p, memo.ID)
-				log.Printf("[FocusNote][POSSE][DryRun] platform=%s memo=%d content=%q", p, memo.ID, memo.Content)
+				log.Printf("[fuck-adhd][POSSE][DryRun] platform=%s memo=%d content=%q", p, memo.ID, memo.Content)
 				syn, err := st.UpsertSyndication(memo.ID, p, "mock_published", mockURL, "")
 				if err != nil {
 					return nil, err

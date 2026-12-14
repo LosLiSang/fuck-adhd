@@ -1,4 +1,4 @@
-const CACHE_NAME = 'focus-note-v6';
+const CACHE_NAME = 'fuck-adhd-v1';
 const SHELL_ASSETS = [
   '/',
   '/index.html',

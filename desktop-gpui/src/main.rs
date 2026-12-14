@@ -508,7 +508,7 @@ impl FocusNoteApp {
             self.spawn_persistent_alert_tracked(
                 SseReminder {
                     todo_id: None,
-                    title: "常驻提醒测试".to_string(),
+                    title: "fuck-adhd 常驻提醒测试".to_string(),
                     body: "在点击处理前不会自动消失".to_string(),
                 },
                 cx,
@@ -710,7 +710,7 @@ impl FocusNoteApp {
                         div()
                             .text_xs()
                             .font_weight(FontWeight::BLACK)
-                            .child(if self.floating_hud { "悬浮 TODO" } else { "FocusNote" }),
+                            .child(if self.floating_hud { "悬浮 TODO" } else { "fuck-adhd" }),
                     ),
             )
             .child(

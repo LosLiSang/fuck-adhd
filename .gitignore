@@ -4,6 +4,8 @@ backend/webdist/dist/*
 !backend/webdist/dist/.gitkeep
 backend/focus-note
 backend/focus-note.exe
+backend/fuck-adhd
+backend/fuck-adhd.exe
 desktop-gpui/target/
 
 # Local runtime & secrets

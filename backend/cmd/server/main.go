@@ -10,12 +10,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/LosLiSang/focus-note/backend/internal/api"
-	"github.com/LosLiSang/focus-note/backend/internal/config"
-	"github.com/LosLiSang/focus-note/backend/internal/scheduler"
-	"github.com/LosLiSang/focus-note/backend/internal/sse"
-	"github.com/LosLiSang/focus-note/backend/internal/store"
-	"github.com/LosLiSang/focus-note/backend/webdist"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/api"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/config"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/scheduler"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/sse"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/store"
+	"github.com/LosLiSang/fuck-adhd/backend/webdist"
 )
 
 func main() {
@@ -23,7 +23,7 @@ func main() {
 
 	st, err := store.Open(cfg.DBPath)
 	if err != nil {
-		log.Fatalf("[FocusNote] failed to open database: %v", err)
+		log.Fatalf("[fuck-adhd] failed to open database: %v", err)
 	}
 	defer st.Close()
 
@@ -40,9 +40,9 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("[FocusNote] Go server listening on http://localhost:%s (bind %s)", cfg.Port, addr)
+		log.Printf("[fuck-adhd] Go server listening on http://localhost:%s (bind %s)", cfg.Port, addr)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("[FocusNote] listen error: %v", err)
+			log.Fatalf("[fuck-adhd] listen error: %v", err)
 		}
 	}()
 

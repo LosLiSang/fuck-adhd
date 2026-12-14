@@ -119,7 +119,7 @@ export default function App() {
 
   const triggerBrowserNotification = useCallback((title: string, body: string, todoId?: number | null) => {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    const tag = todoId ? `focus-todo-${todoId}` : 'focus-note-test';
+    const tag = todoId ? `fuck-adhd-todo-${todoId}` : 'fuck-adhd-test';
     const showFallback = () => {
       try {
         const n = new Notification(title, {
@@ -243,10 +243,10 @@ export default function App() {
       <header className="nb-panel px-4 py-3.5 mb-6 flex flex-wrap items-center justify-between gap-3.5">
         <div className="flex items-center gap-3 min-w-0">
           <span className="inline-flex items-center justify-center w-10 h-10 bg-[var(--color-ink)] text-[var(--color-acid-lime)] border-2 border-[var(--color-ink)] nb-heading text-lg shrink-0">
-            FN
+            FA
           </span>
           <div className="flex flex-col min-w-0">
-            <span className="nb-heading text-2xl leading-none">FOCUSNOTE</span>
+            <span className="nb-heading text-2xl leading-none">FUCK-ADHD</span>
             <span className="text-[11px] font-bold tracking-widest uppercase hidden sm:inline mt-1">
               GO + REACT PWA · POSSE READY
             </span>
@@ -262,7 +262,7 @@ export default function App() {
               const perm = await Notification.requestPermission();
               setNotifyPerm(perm);
               if (perm === 'granted') {
-                triggerBrowserNotification('FocusNote 通知已就绪', '到期提醒会直接弹在这里。');
+                triggerBrowserNotification('fuck-adhd 通知已就绪', '到期提醒会直接弹在这里。');
               }
             }}
             className={`nb-btn px-2.5 py-1.5 text-xs ${
@@ -319,7 +319,7 @@ export default function App() {
 
           <a
             href="/api/memos/export.md"
-            download="focus-note-memos.md"
+            download="fuck-adhd-memos.md"
             className="nb-btn px-2.5 py-1.5 text-xs no-underline inline-flex items-center"
           >
             导出 MD

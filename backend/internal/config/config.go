@@ -27,7 +27,7 @@ func Load() Config {
 	}
 	dbPath := strings.TrimSpace(os.Getenv("DB_PATH"))
 	if dbPath == "" {
-		dbPath = "./data/focus-note.db"
+		dbPath = "./data/fuck-adhd.db"
 	}
 	enableScheduler := strings.ToLower(strings.TrimSpace(os.Getenv("ENABLE_SCHEDULER"))) != "false"
 	intervalMs := 10000

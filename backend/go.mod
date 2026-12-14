@@ -1,4 +1,4 @@
-module github.com/LosLiSang/focus-note/backend
+module github.com/LosLiSang/fuck-adhd/backend
 
 go 1.24
 

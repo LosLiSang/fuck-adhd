@@ -116,7 +116,7 @@ type Store struct {
 
 func Open(dbPath string) (*Store, error) {
 	if dbPath == "" {
-		dbPath = "./data/focus-note.db"
+		dbPath = "./data/fuck-adhd.db"
 	}
 	if dbPath != ":memory:" {
 		if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
@@ -381,10 +381,10 @@ func (s *Store) ExportMemosMarkdown() (string, error) {
 		return "", err
 	}
 	if len(memos) == 0 {
-		return "# FocusNote 随手记\n\n_暂无记录_\n", nil
+		return "# fuck-adhd 随手记\n\n_暂无记录_\n", nil
 	}
 	var b strings.Builder
-	b.WriteString("# FocusNote 随手记\n\n")
+	b.WriteString("# fuck-adhd 随手记\n\n")
 	currentDay := ""
 	for _, m := range memos {
 		t := time.UnixMilli(m.CreatedAt).Local()

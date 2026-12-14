@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LosLiSang/focus-note/backend/internal/config"
-	"github.com/LosLiSang/focus-note/backend/internal/notify"
-	"github.com/LosLiSang/focus-note/backend/internal/scheduler"
-	"github.com/LosLiSang/focus-note/backend/internal/sse"
-	"github.com/LosLiSang/focus-note/backend/internal/store"
-	"github.com/LosLiSang/focus-note/backend/internal/syndication"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/config"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/notify"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/scheduler"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/sse"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/store"
+	"github.com/LosLiSang/fuck-adhd/backend/internal/syndication"
 )
 
 type Server struct {
@@ -326,7 +326,7 @@ func (s *Server) handleExportMemos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="focus-note-memos.md"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="fuck-adhd-memos.md"`)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(md))
 }
@@ -608,7 +608,7 @@ func (s *Server) handleTestChannels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	results := notify.Dispatch(r.Context(), notify.Params{
-		Title:          "FocusNote 测试提醒",
+		Title:          "fuck-adhd 测试提醒",
 		Body:           "多端推送通道测试成功，现在这个提醒是通的。",
 		TodoID:         nil,
 		ChannelsConfig: cfg,
