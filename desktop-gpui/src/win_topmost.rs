@@ -10,6 +10,13 @@ mod imp {
 
     #[link(name = "user32")]
     unsafe extern "system" {
+        fn EnumWindows(
+            lp_enum_func: unsafe extern "system" fn(*mut c_void, isize) -> i32,
+            l_param: isize,
+        ) -> i32;
+        fn GetWindowThreadProcessId(hwnd: *mut c_void, lpdw_process_id: *mut u32) -> u32;
+        fn IsWindowVisible(hwnd: *mut c_void) -> i32;
+        fn GetForegroundWindow() -> *mut c_void;
         fn GetActiveWindow() -> *mut c_void;
         fn SetWindowPos(
             hwnd: *mut c_void,
@@ -22,9 +29,55 @@ mod imp {
         ) -> i32;
     }
 
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcessId() -> u32;
+    }
+
+    struct SearchState {
+        pid: u32,
+        found: *mut c_void,
+    }
+
+    unsafe extern "system" fn enum_proc(hwnd: *mut c_void, l_param: isize) -> i32 {
+        unsafe {
+            let state = &mut *(l_param as *mut SearchState);
+            let mut win_pid: u32 = 0;
+            GetWindowThreadProcessId(hwnd, &mut win_pid);
+            if win_pid == state.pid && IsWindowVisible(hwnd) != 0 {
+                state.found = hwnd;
+                return 0; // stop
+            }
+            1
+        }
+    }
+
+    fn find_process_window() -> *mut c_void {
+        unsafe {
+            let pid = GetCurrentProcessId();
+            let mut state = SearchState {
+                pid,
+                found: core::ptr::null_mut(),
+            };
+            EnumWindows(enum_proc, (&mut state as *mut SearchState) as isize);
+            if !state.found.is_null() {
+                return state.found;
+            }
+            let fg = GetForegroundWindow();
+            if !fg.is_null() {
+                let mut fg_pid: u32 = 0;
+                GetWindowThreadProcessId(fg, &mut fg_pid);
+                if fg_pid == pid {
+                    return fg;
+                }
+            }
+            GetActiveWindow()
+        }
+    }
+
     pub fn set_active_window_topmost(enabled: bool) -> bool {
         unsafe {
-            let hwnd = GetActiveWindow();
+            let hwnd = find_process_window();
             if hwnd.is_null() {
                 return false;
             }

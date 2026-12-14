@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
 pub struct Syndication {
     pub id: i64,
@@ -10,6 +11,7 @@ pub struct Syndication {
     pub error: String,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
 pub struct Memo {
     pub id: i64,
@@ -20,6 +22,7 @@ pub struct Memo {
     pub syndications: Vec<Syndication>,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
 pub struct Todo {
     pub id: i64,
