@@ -28,17 +28,60 @@ type bridgeResponse struct {
 	Error string `json:"error"`
 }
 
-func platformConfig(cfg store.SyndicationConfig, platform string) store.PlatformSyndicationConfig {
+type platformMeta struct {
+	Enabled   bool
+	DryRun    bool
+	BridgeURL string
+	Token     string
+}
+
+func getPlatformMeta(cfg store.SyndicationConfig, platform string) platformMeta {
 	switch platform {
 	case "x":
-		return cfg.X
+		return platformMeta{
+			Enabled:   cfg.X.Enabled,
+			DryRun:    cfg.X.DryRun,
+			BridgeURL: cfg.X.BridgeURL,
+			Token:     cfg.X.Token,
+		}
 	case "bilibili":
-		return cfg.Bilibili
+		return platformMeta{
+			Enabled:   cfg.Bilibili.Enabled,
+			DryRun:    cfg.Bilibili.DryRun,
+			BridgeURL: cfg.Bilibili.BridgeURL,
+			Token:     cfg.Bilibili.Token,
+		}
 	case "netease":
-		return cfg.Netease
+		return platformMeta{
+			Enabled:   cfg.Netease.Enabled,
+			DryRun:    cfg.Netease.DryRun,
+			BridgeURL: cfg.Netease.BridgeURL,
+			Token:     cfg.Netease.Token,
+		}
 	default:
-		return store.PlatformSyndicationConfig{}
+		return platformMeta{}
 	}
+}
+
+func VerifyPlatform(ctx context.Context, cfg store.SyndicationConfig, platform string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(platform)) {
+	case "x":
+		return VerifyX(ctx, cfg.X)
+	case "bilibili":
+		return VerifyBilibili(ctx, cfg.Bilibili)
+	case "netease":
+		return VerifyNetease(ctx, cfg.Netease)
+	default:
+		return "", fmt.Errorf("unsupported platform: %s", platform)
+	}
+}
+
+func TestPublishPlatform(ctx context.Context, cfg store.SyndicationConfig, platform, text string) (string, string, string) {
+	p := strings.ToLower(strings.TrimSpace(platform))
+	if !ValidPlatforms[p] {
+		return "failed", "", fmt.Sprintf("unsupported platform: %s", platform)
+	}
+	return dispatchContent(ctx, cfg, p, time.Now().UnixMilli(), text)
 }
 
 func SyndicateMemo(ctx context.Context, st *store.Store, memo *store.Memo, platforms []string) ([]store.Syndication, error) {
@@ -57,46 +100,72 @@ func SyndicateMemo(ctx context.Context, st *store.Store, memo *store.Memo, platf
 		}
 		seen[p] = true
 
-		pc := platformConfig(cfg, p)
-		bridgeURL := strings.TrimSpace(pc.BridgeURL)
-
-		if bridgeURL != "" {
-			status, remoteURL, errMsg := callBridge(ctx, bridgeURL, pc.Token, p, memo)
-			syn, err := st.UpsertSyndication(memo.ID, p, status, remoteURL, errMsg)
-			if err != nil {
-				return nil, err
-			}
-			results = append(results, *syn)
-			continue
+		status, remoteURL, errMsg := dispatchContent(ctx, cfg, p, memo.ID, memo.Content)
+		syn, err := st.UpsertSyndication(memo.ID, p, status, remoteURL, errMsg)
+		if err != nil {
+			return nil, err
 		}
-
-		if pc.DryRun || !pc.Enabled {
-			if pc.DryRun {
-				mockURL := fmt.Sprintf("https://example.invalid/%s/mock/%d", p, memo.ID)
-				log.Printf("[fuck-adhd][POSSE][DryRun] platform=%s memo=%d content=%q", p, memo.ID, memo.Content)
-				syn, err := st.UpsertSyndication(memo.ID, p, "mock_published", mockURL, "")
-				if err != nil {
-					return nil, err
-				}
-				results = append(results, *syn)
-			} else {
-				syn, err := st.UpsertSyndication(memo.ID, p, "not_configured", "", "请先在 设置 -> 社交分发 中填写 Bridge URL 或开启本地模拟")
-				if err != nil {
-					return nil, err
-				}
-				results = append(results, *syn)
-			}
-		}
+		results = append(results, *syn)
 	}
 	return results, nil
 }
 
-func callBridge(ctx context.Context, bridgeURL, token, platform string, memo *store.Memo) (string, string, string) {
+func dispatchContent(ctx context.Context, cfg store.SyndicationConfig, p string, memoID int64, content string) (string, string, string) {
+	meta := getPlatformMeta(cfg, p)
+	bridgeURL := strings.TrimSpace(meta.BridgeURL)
+
+	if bridgeURL != "" {
+		return callBridge(ctx, bridgeURL, meta.Token, p, memoID, content)
+	}
+
+	if meta.DryRun {
+		mockURL := fmt.Sprintf("https://example.invalid/%s/mock/%d", p, memoID)
+		log.Printf("[fuck-adhd][POSSE][DryRun] platform=%s memo=%d content=%q", p, memoID, content)
+		return "mock_published", mockURL, ""
+	}
+
+	if !meta.Enabled {
+		return "not_configured", "", "请先在 /admin 管理后台启用平台并配置凭据，或开启 DryRun 模拟"
+	}
+
+	var (
+		remoteURL string
+		err       error
+	)
+	switch p {
+	case "x":
+		if !hasXCredentials(cfg.X) {
+			return "not_configured", "", "缺少 X OAuth 1.0a 凭据 (apiKey/apiSecret/accessToken/accessSecret)"
+		}
+		remoteURL, err = PublishX(ctx, cfg.X, content)
+	case "bilibili":
+		if !hasBilibiliCredentials(cfg.Bilibili) {
+			return "not_configured", "", "缺少 Bilibili Cookie (SESSDATA / bili_jct)"
+		}
+		remoteURL, err = PublishBilibili(ctx, cfg.Bilibili, content)
+	case "netease":
+		if !hasNeteaseCredentials(cfg.Netease) {
+			return "not_configured", "", "缺少网易云音乐 Cookie (MUSIC_U / __csrf)"
+		}
+		remoteURL, err = PublishNetease(ctx, cfg.Netease, content)
+	default:
+		return "failed", "", fmt.Sprintf("unsupported platform: %s", p)
+	}
+
+	if err != nil {
+		log.Printf("[fuck-adhd][POSSE][Error] platform=%s memo=%d err=%v", p, memoID, err)
+		return "failed", "", err.Error()
+	}
+	log.Printf("[fuck-adhd][POSSE][Published] platform=%s memo=%d url=%s", p, memoID, remoteURL)
+	return "published", remoteURL, ""
+}
+
+func callBridge(ctx context.Context, bridgeURL, token, platform string, memoID int64, content string) (string, string, string) {
 	payload, _ := json.Marshal(map[string]any{
 		"platform":  platform,
-		"memoId":    memo.ID,
-		"content":   memo.Content,
-		"createdAt": memo.CreatedAt,
+		"memoId":    memoID,
+		"content":   content,
+		"createdAt": time.Now().UnixMilli(),
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, bridgeURL, bytes.NewReader(payload))
 	if err != nil {

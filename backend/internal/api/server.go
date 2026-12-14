@@ -9,11 +9,13 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/LosLiSang/fuck-adhd/backend/internal/admin"
 	"github.com/LosLiSang/fuck-adhd/backend/internal/config"
 	"github.com/LosLiSang/fuck-adhd/backend/internal/notify"
 	"github.com/LosLiSang/fuck-adhd/backend/internal/scheduler"
@@ -29,6 +31,7 @@ type Server struct {
 	scheduler *scheduler.Scheduler
 	staticFS  fs.FS
 	mux       *http.ServeMux
+	startedAt time.Time
 }
 
 func NewServer(cfg config.Config, st *store.Store, hub *sse.Hub, sched *scheduler.Scheduler, distFS fs.FS) *Server {
@@ -43,6 +46,7 @@ func NewServer(cfg config.Config, st *store.Store, hub *sse.Hub, sched *schedule
 		scheduler: sched,
 		staticFS:  subFS,
 		mux:       http.NewServeMux(),
+		startedAt: time.Now(),
 	}
 	s.registerRoutes()
 	return s
@@ -85,6 +89,15 @@ func (s *Server) registerRoutes() {
 
 	s.mux.HandleFunc("GET /api/settings/syndication", s.withAuth(s.handleGetSyndication))
 	s.mux.HandleFunc("PUT /api/settings/syndication", s.withAuth(s.handleSaveSyndication))
+
+	s.mux.HandleFunc("GET /admin", admin.ServeHTML)
+	s.mux.HandleFunc("GET /api/admin/overview", s.withAuth(s.handleAdminOverview))
+	s.mux.HandleFunc("POST /api/admin/scheduler/tick", s.withAuth(s.handleAdminSchedulerTick))
+	s.mux.HandleFunc("GET /api/admin/backup.db", s.withAuth(s.handleAdminBackupDB))
+	s.mux.HandleFunc("GET /api/admin/syndications", s.withAuth(s.handleAdminListSyndications))
+	s.mux.HandleFunc("POST /api/admin/syndications/{id}/retry", s.withAuth(s.handleAdminRetrySyndication))
+	s.mux.HandleFunc("POST /api/admin/syndication/{platform}/verify", s.withAuth(s.handleAdminVerifySyndication))
+	s.mux.HandleFunc("POST /api/admin/syndication/{platform}/test", s.withAuth(s.handleAdminTestSyndication))
 
 	s.mux.HandleFunc("/", s.handleStatic)
 }
@@ -666,6 +679,157 @@ func (s *Server) handleSaveSyndication(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"syndication": saved})
+}
+
+func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
+	stats, err := s.store.CountStats()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                true,
+		"listen_addr":       s.cfg.Host + ":" + s.cfg.Port,
+		"db_path":           s.store.DBPath(),
+		"auth_required":     s.cfg.AuthToken != "",
+		"scheduler_enabled": s.scheduler.Enabled(),
+		"sse_clients":       s.hub.Count(),
+		"started_at":        s.startedAt.UnixMilli(),
+		"uptime_sec":        int64(time.Since(s.startedAt).Seconds()),
+		"stats":             stats,
+	})
+}
+
+func (s *Server) handleAdminSchedulerTick(w http.ResponseWriter, r *http.Request) {
+	items, err := s.scheduler.Tick(r.Context(), time.Now().UnixMilli())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"ticked_at":  time.Now().UnixMilli(),
+		"dispatched": items,
+	})
+}
+
+func (s *Server) handleAdminBackupDB(w http.ResponseWriter, r *http.Request) {
+	dbPath := s.store.DBPath()
+	if dbPath == "" || dbPath == ":memory:" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "当前使用内存数据库，不支持导出文件备份"})
+		return
+	}
+	_ = s.store.CheckpointWAL()
+	f, err := os.Open(dbPath)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer f.Close()
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="fuck-adhd-backup.db"`)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, f)
+}
+
+func (s *Server) handleAdminListSyndications(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	list, err := s.store.ListAllSyndications(limit)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleAdminRetrySyndication(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid syndication id"})
+		return
+	}
+	syn, err := s.store.GetSyndicationByID(id)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	memo, err := s.store.GetMemo(syn.MemoID)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	results, err := syndication.SyndicateMemo(r.Context(), s.store, memo, []string{syn.Platform})
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if len(results) == 0 {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "未生成分发结果"})
+		return
+	}
+	writeJSON(w, http.StatusOK, results[0])
+}
+
+func (s *Server) handleAdminVerifySyndication(w http.ResponseWriter, r *http.Request) {
+	platform := strings.ToLower(strings.TrimSpace(r.PathValue("platform")))
+	if !syndication.ValidPlatforms[platform] {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Unsupported platform"})
+		return
+	}
+	cfg, err := s.store.GetSyndicationConfig()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	account, err := syndication.VerifyPlatform(r.Context(), cfg, platform)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"platform": platform,
+		"account":  account,
+	})
+}
+
+func (s *Server) handleAdminTestSyndication(w http.ResponseWriter, r *http.Request) {
+	platform := strings.ToLower(strings.TrimSpace(r.PathValue("platform")))
+	if !syndication.ValidPlatforms[platform] {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Unsupported platform"})
+		return
+	}
+	var body struct {
+		Text string `json:"text"`
+	}
+	_ = readJSON(r, &body)
+	text := strings.TrimSpace(body.Text)
+	if text == "" {
+		text = "[fuck-adhd] 后台分发连通测试"
+	}
+	cfg, err := s.store.GetSyndicationConfig()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	status, remoteURL, errMsg := syndication.TestPublishPlatform(r.Context(), cfg, platform, text)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         status == "published" || status == "mock_published",
+		"platform":   platform,
+		"status":     status,
+		"remote_url": remoteURL,
+		"error":      errMsg,
+	})
 }
 
 func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {

@@ -89,29 +89,55 @@ type ChannelsConfig struct {
 	Webhook  GenericWebhookConfig `json:"webhook"`
 }
 
-type PlatformSyndicationConfig struct {
+type XSyndicationConfig struct {
+	Enabled      bool   `json:"enabled"`
+	DryRun       bool   `json:"dryRun"`
+	BridgeURL    string `json:"bridgeUrl"`
+	Token        string `json:"token"`
+	APIKey       string `json:"apiKey"`
+	APISecret    string `json:"apiSecret"`
+	AccessToken  string `json:"accessToken"`
+	AccessSecret string `json:"accessSecret"`
+	ProxyURL     string `json:"proxyUrl"`
+}
+
+type BilibiliSyndicationConfig struct {
 	Enabled   bool   `json:"enabled"`
+	DryRun    bool   `json:"dryRun"`
 	BridgeURL string `json:"bridgeUrl"`
 	Token     string `json:"token"`
+	Cookie    string `json:"cookie"`
+	Sessdata  string `json:"sessdata"`
+	BiliJct   string `json:"biliJct"`
+}
+
+type NeteaseSyndicationConfig struct {
+	Enabled   bool   `json:"enabled"`
 	DryRun    bool   `json:"dryRun"`
+	BridgeURL string `json:"bridgeUrl"`
+	Token     string `json:"token"`
+	Cookie    string `json:"cookie"`
+	MusicU    string `json:"musicU"`
+	CSRF      string `json:"csrf"`
 }
 
 type SyndicationConfig struct {
-	X        PlatformSyndicationConfig `json:"x"`
-	Bilibili PlatformSyndicationConfig `json:"bilibili"`
-	Netease  PlatformSyndicationConfig `json:"netease"`
+	X        XSyndicationConfig        `json:"x"`
+	Bilibili BilibiliSyndicationConfig `json:"bilibili"`
+	Netease  NeteaseSyndicationConfig  `json:"netease"`
 }
 
 func DefaultSyndicationConfig() SyndicationConfig {
 	return SyndicationConfig{
-		X:        PlatformSyndicationConfig{DryRun: true},
-		Bilibili: PlatformSyndicationConfig{DryRun: true},
-		Netease:  PlatformSyndicationConfig{DryRun: true},
+		X:        XSyndicationConfig{DryRun: true},
+		Bilibili: BilibiliSyndicationConfig{DryRun: true},
+		Netease:  NeteaseSyndicationConfig{DryRun: true},
 	}
 }
 
 type Store struct {
-	db *sql.DB
+	db     *sql.DB
+	dbPath string
 }
 
 func Open(dbPath string) (*Store, error) {
@@ -198,7 +224,16 @@ func Open(dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("init schema: %w", err)
 	}
 
-	return &Store{db: db}, nil
+	return &Store{db: db, dbPath: dbPath}, nil
+}
+
+func (s *Store) DBPath() string {
+	return s.dbPath
+}
+
+func (s *Store) CheckpointWAL() error {
+	_, err := s.db.Exec("PRAGMA wal_checkpoint(PASSIVE);")
+	return err
 }
 
 func (s *Store) Close() error {
@@ -814,4 +849,94 @@ func (s *Store) ListPushLogs(limit int) ([]PushLog, error) {
 		out = append(out, l)
 	}
 	return out, rows.Err()
+}
+
+type AdminStats struct {
+	MemosCount        int `json:"memos_count"`
+	TodosOpenCount    int `json:"todos_open_count"`
+	TodosDoneCount    int `json:"todos_done_count"`
+	SyndicationsCount int `json:"syndications_count"`
+	SyndicationsFail  int `json:"syndications_fail_count"`
+	PushLogsCount     int `json:"push_logs_count"`
+	PushLogsFailCount int `json:"push_logs_fail_count"`
+}
+
+func (s *Store) CountStats() (AdminStats, error) {
+	var st AdminStats
+	queries := []struct {
+		sql  string
+		dest *int
+	}{
+		{"SELECT COUNT(*) FROM memos", &st.MemosCount},
+		{"SELECT COUNT(*) FROM todos WHERE status = 'open'", &st.TodosOpenCount},
+		{"SELECT COUNT(*) FROM todos WHERE status = 'done'", &st.TodosDoneCount},
+		{"SELECT COUNT(*) FROM syndications", &st.SyndicationsCount},
+		{"SELECT COUNT(*) FROM syndications WHERE status = 'failed'", &st.SyndicationsFail},
+		{"SELECT COUNT(*) FROM push_logs", &st.PushLogsCount},
+		{"SELECT COUNT(*) FROM push_logs WHERE ok = 0", &st.PushLogsFailCount},
+	}
+	for _, q := range queries {
+		if err := s.db.QueryRow(q.sql).Scan(q.dest); err != nil {
+			return st, err
+		}
+	}
+	return st, nil
+}
+
+type SyndicationWithMemo struct {
+	Syndication
+	MemoContent string `json:"memo_content"`
+}
+
+func (s *Store) ListAllSyndications(limit int) ([]SyndicationWithMemo, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	rows, err := s.db.Query(`
+		SELECT s.id, s.memo_id, s.platform, s.status, s.remote_url, s.error, s.created_at, s.updated_at,
+		       COALESCE(m.content, '')
+		FROM syndications s
+		LEFT JOIN memos m ON m.id = s.memo_id
+		ORDER BY s.updated_at DESC, s.id DESC
+		LIMIT ?
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]SyndicationWithMemo, 0)
+	for rows.Next() {
+		var item SyndicationWithMemo
+		if err := rows.Scan(
+			&item.ID, &item.MemoID, &item.Platform, &item.Status,
+			&item.RemoteURL, &item.Error, &item.CreatedAt, &item.UpdatedAt,
+			&item.MemoContent,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetSyndicationByID(id int64) (*Syndication, error) {
+	var syn Syndication
+	err := s.db.QueryRow(`
+		SELECT id, memo_id, platform, status, remote_url, error, created_at, updated_at
+		FROM syndications WHERE id = ?
+	`, id).Scan(
+		&syn.ID, &syn.MemoID, &syn.Platform, &syn.Status,
+		&syn.RemoteURL, &syn.Error, &syn.CreatedAt, &syn.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &syn, nil
 }

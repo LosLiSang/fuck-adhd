@@ -44,10 +44,30 @@ export interface PlatformSyndicationConfig {
   dryRun: boolean;
 }
 
+export interface XSyndicationConfig extends PlatformSyndicationConfig {
+  apiKey?: string;
+  apiSecret?: string;
+  accessToken?: string;
+  accessSecret?: string;
+  proxyUrl?: string;
+}
+
+export interface BilibiliSyndicationConfig extends PlatformSyndicationConfig {
+  cookie?: string;
+  sessdata?: string;
+  biliJct?: string;
+}
+
+export interface NeteaseSyndicationConfig extends PlatformSyndicationConfig {
+  cookie?: string;
+  musicU?: string;
+  csrf?: string;
+}
+
 export interface SyndicationConfig {
-  x: PlatformSyndicationConfig;
-  bilibili: PlatformSyndicationConfig;
-  netease: PlatformSyndicationConfig;
+  x: XSyndicationConfig;
+  bilibili: BilibiliSyndicationConfig;
+  netease: NeteaseSyndicationConfig;
 }
 
 export interface PushLog {

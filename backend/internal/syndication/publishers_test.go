@@ -1,0 +1,206 @@
+package syndication
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/LosLiSang/fuck-adhd/backend/internal/store"
+)
+
+func TestXVerifyAndPublish(t *testing.T) {
+	var seenAuthVerify, seenAuthPost, seenBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/2/users/me":
+			seenAuthVerify = r.Header.Get("Authorization")
+			_, _ = w.Write([]byte(`{"data":{"id":"42","name":"ADHD User","username":"adhd_user"}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/2/tweets":
+			seenAuthPost = r.Header.Get("Authorization")
+			raw, _ := io.ReadAll(r.Body)
+			seenBody = string(raw)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"data":{"id":"1888888888"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	orig := xAPIBase
+	xAPIBase = srv.URL
+	defer func() { xAPIBase = orig }()
+
+	cfg := store.XSyndicationConfig{
+		Enabled:      true,
+		APIKey:       "ck",
+		APISecret:    "cs",
+		AccessToken:  "at",
+		AccessSecret: "as",
+	}
+
+	who, err := VerifyX(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("VerifyX error: %v", err)
+	}
+	if !strings.Contains(who, "@adhd_user") {
+		t.Fatalf("unexpected VerifyX result: %s", who)
+	}
+	if !strings.HasPrefix(seenAuthVerify, "OAuth ") || !strings.Contains(seenAuthVerify, "oauth_signature=") {
+		t.Fatalf("missing OAuth header on verify: %s", seenAuthVerify)
+	}
+
+	remoteURL, err := PublishX(context.Background(), cfg, "Hello POSSE!")
+	if err != nil {
+		t.Fatalf("PublishX error: %v", err)
+	}
+	if remoteURL != "https://x.com/i/web/status/1888888888" {
+		t.Fatalf("unexpected remoteURL: %s", remoteURL)
+	}
+	if !strings.HasPrefix(seenAuthPost, "OAuth ") || !strings.Contains(seenBody, `"Hello POSSE!"`) {
+		t.Fatalf("unexpected post auth=%q body=%q", seenAuthPost, seenBody)
+	}
+}
+
+func TestBilibiliVerifyAndPublish(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cookie := r.Header.Get("Cookie")
+		if !strings.Contains(cookie, "SESSDATA=sess123") || !strings.Contains(cookie, "bili_jct=jct456") {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/x/web-interface/nav":
+			_, _ = w.Write([]byte(`{"code":0,"message":"0","data":{"isLogin":true,"mid":10086,"uname":"B站测试号"}}`))
+		case "/x/dynamic/feed/create/dyn":
+			if r.URL.Query().Get("csrf") != "jct456" {
+				t.Fatalf("missing csrf query: %s", r.URL.RawQuery)
+			}
+			if r.Header.Get("Referer") != "https://t.bilibili.com/" {
+				t.Fatalf("unexpected Referer: %s", r.Header.Get("Referer"))
+			}
+			raw, _ := io.ReadAll(r.Body)
+			if !strings.Contains(string(raw), "测试动态内容") {
+				t.Fatalf("missing content in body: %s", string(raw))
+			}
+			_, _ = w.Write([]byte(`{"code":0,"message":"0","data":{"dyn_id_str":"9988776655"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	orig := biliAPIBase
+	biliAPIBase = srv.URL
+	defer func() { biliAPIBase = orig }()
+
+	cfg := store.BilibiliSyndicationConfig{
+		Enabled: true,
+		Cookie:  "buvid3=abc; SESSDATA=sess123; bili_jct=jct456",
+	}
+
+	who, err := VerifyBilibili(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("VerifyBilibili error: %v", err)
+	}
+	if !strings.Contains(who, "B站测试号") {
+		t.Fatalf("unexpected VerifyBilibili: %s", who)
+	}
+
+	remoteURL, err := PublishBilibili(context.Background(), cfg, "测试动态内容")
+	if err != nil {
+		t.Fatalf("PublishBilibili error: %v", err)
+	}
+	if remoteURL != "https://t.bilibili.com/9988776655" {
+		t.Fatalf("unexpected Bilibili URL: %s", remoteURL)
+	}
+}
+
+func TestNeteaseWeapiAndPublish(t *testing.T) {
+	// Verify weapiEncrypt produces 256-hex-char encSecKey and valid AES-CBC base64 params.
+	params, encSecKey, err := weapiEncrypt(map[string]any{"msg": "hello", "csrf_token": "csrf99"})
+	if err != nil {
+		t.Fatalf("weapiEncrypt error: %v", err)
+	}
+	if len(encSecKey) != 256 {
+		t.Fatalf("expected 256-char encSecKey, got %d", len(encSecKey))
+	}
+	if _, err := base64.StdEncoding.DecodeString(params); err != nil {
+		t.Fatalf("params is not valid base64: %v", err)
+	}
+
+	// Sanity check PKCS7/AES single pass helper symmetry.
+	sampleKey := []byte(neteasePresetKey)
+	iv := []byte(neteaseAESIV)
+	b64, err := aesCBCEncryptBase64([]byte(`{"ok":1}`), sampleKey, iv)
+	if err != nil {
+		t.Fatalf("aesCBCEncryptBase64 error: %v", err)
+	}
+	rawEnc, _ := base64.StdEncoding.DecodeString(b64)
+	blk, _ := aes.NewCipher(sampleKey)
+	dec := make([]byte, len(rawEnc))
+	cipher.NewCBCDecrypter(blk, iv).CryptBlocks(dec, rawEnc)
+	pad := int(dec[len(dec)-1])
+	if string(dec[:len(dec)-pad]) != `{"ok":1}` {
+		t.Fatalf("AES decrypt mismatch: %q", string(dec))
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cookie := r.Header.Get("Cookie")
+		if !strings.Contains(cookie, "MUSIC_U=mu123") || !strings.Contains(cookie, "__csrf=csrf99") {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		raw, _ := io.ReadAll(r.Body)
+		vals, err := url.ParseQuery(string(raw))
+		if err != nil || vals.Get("params") == "" || len(vals.Get("encSecKey")) != 256 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		switch r.URL.Path {
+		case "/weapi/w/nuser/account/get":
+			_, _ = w.Write([]byte(`{"code":200,"account":{"id":777},"profile":{"userId":777,"nickname":"云音乐用户"}}`))
+		case "/weapi/share/friends/resource":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"code": 200,
+				"id":   "24681357",
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	orig := neteaseAPIBase
+	neteaseAPIBase = srv.URL
+	defer func() { neteaseAPIBase = orig }()
+
+	cfg := store.NeteaseSyndicationConfig{
+		Enabled: true,
+		Cookie:  "MUSIC_U=mu123; __csrf=csrf99",
+	}
+
+	who, err := VerifyNetease(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("VerifyNetease error: %v", err)
+	}
+	if !strings.Contains(who, "云音乐用户") {
+		t.Fatalf("unexpected VerifyNetease: %s", who)
+	}
+
+	remoteURL, err := PublishNetease(context.Background(), cfg, "网易云动态测试")
+	if err != nil {
+		t.Fatalf("PublishNetease error: %v", err)
+	}
+	if remoteURL != "https://music.163.com/#/event?id=24681357" {
+		t.Fatalf("unexpected NetEase URL: %s", remoteURL)
+	}
+}

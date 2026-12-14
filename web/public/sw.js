@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fuck-adhd-v1';
+const CACHE_NAME = 'fuck-adhd-v2';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -36,7 +36,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname === '/admin') return;
 
   event.respondWith(
     fetch(request)

@@ -293,6 +293,104 @@ func TestAuthTokenProtection(t *testing.T) {
 	authedResp.Body.Close()
 }
 
+func TestAdminEndpoints(t *testing.T) {
+	_, ts := setupTestServer(t, "")
+
+	// 1. /admin HTML page
+	adminResp, err := http.Get(ts.URL + "/admin")
+	if err != nil || adminResp.StatusCode != 200 {
+		t.Fatalf("GET /admin failed: %v %v", err, adminResp)
+	}
+	adminBytes, _ := io.ReadAll(adminResp.Body)
+	adminResp.Body.Close()
+	if !strings.Contains(string(adminBytes), "FUCK-ADHD // GO 后端管理台") {
+		t.Fatalf("unexpected /admin body")
+	}
+
+	// 2. Create a memo & syndicate dryRun to populate history
+	mResp := doJSON(t, http.MethodPost, ts.URL+"/api/memos", map[string]string{"content": "Admin test memo"})
+	var mWrap struct {
+		Memo store.Memo `json:"memo"`
+	}
+	_ = json.NewDecoder(mResp.Body).Decode(&mWrap)
+	mResp.Body.Close()
+
+	sResp := doJSON(t, http.MethodPost, ts.URL+"/api/memos/"+strconvInt(mWrap.Memo.ID)+"/syndicate", map[string]any{
+		"platforms": []string{"bilibili", "netease"},
+	})
+	if sResp.StatusCode != 200 {
+		t.Fatalf("syndicate failed: %d", sResp.StatusCode)
+	}
+	sResp.Body.Close()
+
+	// 3. Overview
+	ovResp, err := http.Get(ts.URL + "/api/admin/overview")
+	if err != nil || ovResp.StatusCode != 200 {
+		t.Fatalf("overview failed: %v", err)
+	}
+	var ov struct {
+		Ok    bool             `json:"ok"`
+		Stats store.AdminStats `json:"stats"`
+	}
+	_ = json.NewDecoder(ovResp.Body).Decode(&ov)
+	ovResp.Body.Close()
+	if !ov.Ok || ov.Stats.MemosCount != 1 || ov.Stats.SyndicationsCount != 2 {
+		t.Fatalf("unexpected overview stats: %+v", ov)
+	}
+
+	// 4. Syndication list & retry
+	listResp, err := http.Get(ts.URL + "/api/admin/syndications")
+	if err != nil || listResp.StatusCode != 200 {
+		t.Fatalf("list syndications failed: %v", err)
+	}
+	var list []store.SyndicationWithMemo
+	_ = json.NewDecoder(listResp.Body).Decode(&list)
+	listResp.Body.Close()
+	if len(list) != 2 {
+		t.Fatalf("expected 2 syndications, got %d", len(list))
+	}
+
+	retryResp := doJSON(t, http.MethodPost, ts.URL+"/api/admin/syndications/"+strconvInt(list[0].ID)+"/retry", map[string]any{})
+	if retryResp.StatusCode != 200 {
+		t.Fatalf("retry failed: %d", retryResp.StatusCode)
+	}
+	retryResp.Body.Close()
+
+	// 5. Verify without creds -> 400; test publish in dryRun -> 200 mock_published
+	verResp := doJSON(t, http.MethodPost, ts.URL+"/api/admin/syndication/x/verify", map[string]any{})
+	if verResp.StatusCode != 400 {
+		t.Fatalf("expected 400 for missing x credentials, got %d", verResp.StatusCode)
+	}
+	verResp.Body.Close()
+
+	testResp := doJSON(t, http.MethodPost, ts.URL+"/api/admin/syndication/bilibili/test", map[string]string{
+		"text": "Admin dry run test",
+	})
+	if testResp.StatusCode != 200 {
+		t.Fatalf("test publish failed: %d", testResp.StatusCode)
+	}
+	var testOut struct {
+		Ok     bool   `json:"ok"`
+		Status string `json:"status"`
+	}
+	_ = json.NewDecoder(testResp.Body).Decode(&testOut)
+	testResp.Body.Close()
+	if !testOut.Ok || testOut.Status != "mock_published" {
+		t.Fatalf("unexpected test publish output: %+v", testOut)
+	}
+
+	// 6. SQLite backup download (SQLite magic header)
+	bakResp, err := http.Get(ts.URL + "/api/admin/backup.db")
+	if err != nil || bakResp.StatusCode != 200 {
+		t.Fatalf("backup.db failed: %v", err)
+	}
+	bakBytes, _ := io.ReadAll(bakResp.Body)
+	bakResp.Body.Close()
+	if !strings.HasPrefix(string(bakBytes), "SQLite format 3") {
+		t.Fatalf("backup.db missing SQLite header")
+	}
+}
+
 func strconvInt(v int64) string {
 	return json.Number(strings.TrimSpace(
 		func() string {

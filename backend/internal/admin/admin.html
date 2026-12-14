@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FUCK-ADHD // Go 后端管理控制台</title>
+  <style>
+    :root {
+      --bg: #FFFBEB;
+      --card: #FFFFFF;
+      --ink: #18181B;
+      --muted: #52525B;
+      --yellow: #FFE500;
+      --cyan: #22D3EE;
+      --green: #4ADE80;
+      --red: #FF5C5C;
+      --orange: #FB923C;
+      --border: 3px solid #18181B;
+      --shadow: 4px 4px 0 #18181B;
+      --shadow-sm: 2px 2px 0 #18181B;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      line-height: 1.45;
+    }
+    code, pre, .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .wrap {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 18px 16px 48px;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--yellow);
+      border: var(--border);
+      box-shadow: var(--shadow);
+      padding: 12px 16px;
+      margin-bottom: 18px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .logo {
+      width: 40px;
+      height: 40px;
+      background: var(--ink);
+      color: var(--yellow);
+      font-weight: 900;
+      font-size: 18px;
+      display: grid;
+      place-items: center;
+      border: 2px solid var(--ink);
+    }
+    .title h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+    }
+    .title small {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink);
+      opacity: 0.85;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .btn {
+      appearance: none;
+      background: #FFFFFF;
+      color: var(--ink);
+      border: var(--border);
+      box-shadow: var(--shadow-sm);
+      padding: 7px 12px;
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: transform 0.08s ease;
+    }
+    .btn:hover { transform: translate(-1px, -1px); }
+    .btn:active { transform: translate(1px, 1px); box-shadow: none; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--yellow); }
+    .btn-cyan { background: var(--cyan); }
+    .btn-green { background: var(--green); }
+    .btn-red { background: var(--red); color: #fff; }
+    .btn-dark { background: var(--ink); color: #fff; }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .stat-card {
+      background: var(--card);
+      border: var(--border);
+      box-shadow: var(--shadow);
+      padding: 12px 14px;
+    }
+    .stat-label {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .stat-val {
+      font-size: 24px;
+      font-weight: 900;
+      margin-top: 4px;
+    }
+    .stat-sub {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-top: 2px;
+      word-break: break-all;
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .tab-btn {
+      background: #fff;
+      border: var(--border);
+      box-shadow: var(--shadow-sm);
+      padding: 9px 15px;
+      font-weight: 900;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--ink);
+      color: var(--yellow);
+    }
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: var(--border);
+      box-shadow: var(--shadow);
+      padding: 16px;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      border-bottom: 2px solid var(--ink);
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+    }
+    .card-title {
+      font-size: 16px;
+      font-weight: 900;
+      margin: 0;
+    }
+    .badge {
+      display: inline-block;
+      border: 2px solid var(--ink);
+      padding: 2px 8px;
+      font-size: 11px;
+      font-weight: 900;
+      background: #F4F4F5;
+    }
+    .badge-ok { background: var(--green); }
+    .badge-warn { background: var(--yellow); }
+    .badge-err { background: var(--red); color: #fff; }
+    .badge-info { background: var(--cyan); }
+
+    .field { margin-bottom: 10px; }
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 800;
+      margin-bottom: 4px;
+    }
+    .field input[type="text"],
+    .field input[type="password"],
+    .field input[type="url"],
+    .field textarea {
+      width: 100%;
+      border: 2px solid var(--ink);
+      background: #FFFDF7;
+      padding: 7px 9px;
+      font-size: 13px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .field textarea {
+      min-height: 68px;
+      resize: vertical;
+    }
+    .hint {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+    .checks {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-bottom: 12px;
+      background: #F4F4F5;
+      border: 2px solid var(--ink);
+      padding: 8px 10px;
+    }
+    .checks label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .row-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .result-box {
+      margin-top: 10px;
+      border: 2px solid var(--ink);
+      padding: 8px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      background: #F4F4F5;
+      word-break: break-all;
+      display: none;
+    }
+    .result-box.show { display: block; }
+    .result-box.ok { background: #DCFCE7; }
+    .result-box.err { background: #FEE2E2; }
+
+    details.advanced {
+      margin-top: 8px;
+      border: 2px dashed var(--ink);
+      padding: 8px 10px;
+      background: #FAFAFA;
+    }
+    details.advanced summary {
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      font-size: 13px;
+    }
+    th, td {
+      border: 2px solid var(--ink);
+      padding: 8px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: var(--yellow);
+      font-weight: 900;
+      font-size: 12px;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      border: var(--border);
+      box-shadow: var(--shadow);
+      background: #fff;
+    }
+    .toast {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      background: var(--ink);
+      color: var(--yellow);
+      border: 3px solid var(--yellow);
+      box-shadow: var(--shadow);
+      padding: 10px 14px;
+      font-weight: 900;
+      font-size: 13px;
+      z-index: 9999;
+      display: none;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(24, 24, 27, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 9990;
+    }
+    .modal-backdrop.show { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 420px;
+      background: var(--card);
+      border: var(--border);
+      box-shadow: 6px 6px 0 var(--yellow);
+      padding: 18px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">FA</div>
+        <div class="title">
+          <h1>FUCK-ADHD // GO 后端管理台</h1>
+          <small id="serverInfo">加载系统状态中...</small>
+        </div>
+      </div>
+      <div class="actions">
+        <a href="/" class="btn">← 返回前端应用</a>
+        <button id="btnRefresh" class="btn btn-cyan">刷新数据</button>
+        <button id="btnTick" class="btn btn-primary">⚡ 立即触发提醒调度</button>
+        <button id="btnBackup" class="btn">⬇ SQLite 备份</button>
+        <button id="btnAuth" class="btn">🔑 Auth Token</button>
+      </div>
+    </header>
+
+    <section class="stats-grid" id="statsGrid">
+      <div class="stat-card"><div class="stat-label">运行状态</div><div class="stat-val" id="stUptime">--</div><div class="stat-sub" id="stDbPath">--</div></div>
+      <div class="stat-card"><div class="stat-label">碎片日记 (Memos)</div><div class="stat-val" id="stMemos">--</div><div class="stat-sub">实时 SQLite WAL</div></div>
+      <div class="stat-card"><div class="stat-label">待办 TODO (Open / Done)</div><div class="stat-val" id="stTodos">--</div><div class="stat-sub" id="stSse">SSE 在线: --</div></div>
+      <div class="stat-card"><div class="stat-label">社交分发记录 (失败数)</div><div class="stat-val" id="stSyns">--</div><div class="stat-sub">X / B站 / 网易云</div></div>
+      <div class="stat-card"><div class="stat-label">推送日志 (失败数)</div><div class="stat-val" id="stPush">--</div><div class="stat-sub">ntfy / Gotify / 群机器人</div></div>
+    </section>
+
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="posse">1. POSSE 社交分发 (X / B站 / 网易云)</button>
+      <button class="tab-btn" data-tab="history">2. 分发历史与失败重试</button>
+      <button class="tab-btn" data-tab="channels">3. 提醒通道与推送日志</button>
+      <button class="tab-btn" data-tab="data">4. TODO 与日记快管</button>
+    </nav>
+
+    <!-- TAB 1: POSSE -->
+    <section id="tab-posse" class="panel active">
+      <div class="grid-3">
+        <!-- X -->
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">𝕏 (Twitter) 原生 OAuth 1.0a</h2>
+            <span class="badge" id="badge-x">--</span>
+          </div>
+          <div class="checks">
+            <label><input type="checkbox" id="x-enabled" /> 启用真实发帖</label>
+            <label><input type="checkbox" id="x-dryRun" /> DryRun 本地模拟</label>
+          </div>
+          <div class="field"><label>API Key (Consumer Key)</label><input type="password" id="x-apiKey" placeholder="OAuth 1.0a Consumer Key" /></div>
+          <div class="field"><label>API Secret (Consumer Secret)</label><input type="password" id="x-apiSecret" placeholder="OAuth 1.0a Consumer Secret" /></div>
+          <div class="field"><label>Access Token</label><input type="password" id="x-accessToken" placeholder="User Access Token" /></div>
+          <div class="field"><label>Access Secret</label><input type="password" id="x-accessSecret" placeholder="User Access Token Secret" /></div>
+          <div class="field"><label>代理地址 Proxy URL (可选)</label><input type="text" id="x-proxyUrl" placeholder="http://127.0.0.1:7890" /></div>
+          <details class="advanced">
+            <summary>高级：自定义 Bridge Webhook 覆盖（留空则走原生直连）</summary>
+            <div class="field" style="margin-top:8px"><label>Bridge URL</label><input type="url" id="x-bridgeUrl" placeholder="https://your-bridge/publish" /></div>
+            <div class="field"><label>Bridge Bearer Token</label><input type="password" id="x-token" /></div>
+          </details>
+          <div class="row-actions">
+            <button class="btn btn-primary" onclick="saveSyndication()">保存配置</button>
+            <button class="btn btn-cyan" onclick="verifyPlatform('x')">验证账号</button>
+          </div>
+          <div class="field" style="margin-top:10px">
+            <label>测试发帖内容</label>
+            <div style="display:flex;gap:6px">
+              <input type="text" id="x-testText" value="[fuck-adhd] X 真实分发连通测试" />
+              <button class="btn btn-green" onclick="testPlatform('x')">发测试</button>
+            </div>
+          </div>
+          <div class="result-box" id="res-x"></div>
+        </div>
+
+        <!-- Bilibili -->
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">哔哩哔哩动态 (Bilibili)</h2>
+            <span class="badge" id="badge-bilibili">--</span>
+          </div>
+          <div class="checks">
+            <label><input type="checkbox" id="bili-enabled" /> 启用真实发动态</label>
+            <label><input type="checkbox" id="bili-dryRun" /> DryRun 本地模拟</label>
+          </div>
+          <div class="field">
+            <label>完整 Cookie（推荐直接粘贴浏览器 Cookie）</label>
+            <textarea id="bili-cookie" placeholder="SESSDATA=...; bili_jct=...; DedeUserID=..."></textarea>
+            <div class="hint">自动提取其中的 SESSDATA 与 bili_jct；也可下方单独填写覆盖</div>
+          </div>
+          <div class="field"><label>SESSDATA (可选覆盖)</label><input type="password" id="bili-sessdata" placeholder="留空则从上方 Cookie 提取" /></div>
+          <div class="field"><label>bili_jct / CSRF (可选覆盖)</label><input type="password" id="bili-biliJct" placeholder="留空则从上方 Cookie 提取" /></div>
+          <details class="advanced">
+            <summary>高级：自定义 Bridge Webhook 覆盖（留空则走原生直连）</summary>
+            <div class="field" style="margin-top:8px"><label>Bridge URL</label><input type="url" id="bili-bridgeUrl" placeholder="https://your-bridge/publish" /></div>
+            <div class="field"><label>Bridge Bearer Token</label><input type="password" id="bili-token" /></div>
+          </details>
+          <div class="row-actions">
+            <button class="btn btn-primary" onclick="saveSyndication()">保存配置</button>
+            <button class="btn btn-cyan" onclick="verifyPlatform('bilibili')">验证登录</button>
+          </div>
+          <div class="field" style="margin-top:10px">
+            <label>测试动态内容</label>
+            <div style="display:flex;gap:6px">
+              <input type="text" id="bili-testText" value="[fuck-adhd] B站动态连通性测试" />
+              <button class="btn btn-green" onclick="testPlatform('bilibili')">发测试</button>
+            </div>
+          </div>
+          <div class="result-box" id="res-bilibili"></div>
+        </div>
+
+        <!-- NetEase -->
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">网易云音乐动态 (WEAPI)</h2>
+            <span class="badge" id="badge-netease">--</span>
+          </div>
+          <div class="checks">
+            <label><input type="checkbox" id="ne-enabled" /> 启用真实发动态</label>
+            <label><input type="checkbox" id="ne-dryRun" /> DryRun 本地模拟</label>
+          </div>
+          <div class="field">
+            <label>完整 Cookie（推荐直接粘贴浏览器 Cookie）</label>
+            <textarea id="ne-cookie" placeholder="MUSIC_U=...; __csrf=...;"></textarea>
+            <div class="hint">自动提取 MUSIC_U 与 __csrf，本地 AES+RSA WEAPI 加密签名</div>
+          </div>
+          <div class="field"><label>MUSIC_U (可选覆盖)</label><input type="password" id="ne-musicU" placeholder="留空则从上方 Cookie 提取" /></div>
+          <div class="field"><label>__csrf (可选覆盖)</label><input type="password" id="ne-csrf" placeholder="留空则从上方 Cookie 提取" /></div>
+          <details class="advanced">
+            <summary>高级：自定义 Bridge Webhook 覆盖（留空则走原生直连）</summary>
+            <div class="field" style="margin-top:8px"><label>Bridge URL</label><input type="url" id="ne-bridgeUrl" placeholder="https://your-bridge/publish" /></div>
+            <div class="field"><label>Bridge Bearer Token</label><input type="password" id="ne-token" /></div>
+          </details>
+          <div class="row-actions">
+            <button class="btn btn-primary" onclick="saveSyndication()">保存配置</button>
+            <button class="btn btn-cyan" onclick="verifyPlatform('netease')">验证登录</button>
+          </div>
+          <div class="field" style="margin-top:10px">
+            <label>测试动态内容</label>
+            <div style="display:flex;gap:6px">
+              <input type="text" id="ne-testText" value="[fuck-adhd] 网易云动态连通性测试" />
+              <button class="btn btn-green" onclick="testPlatform('netease')">发测试</button>
+            </div>
+          </div>
+          <div class="result-box" id="res-netease"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: SYNDICATION HISTORY -->
+    <section id="tab-history" class="panel">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>平台</th>
+              <th>状态</th>
+              <th>日记片段 (Memo)</th>
+              <th>远端链接 / 错误详情</th>
+              <th>更新时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="synTableBody">
+            <tr><td colspan="7">加载中...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 3: CHANNELS & PUSH LOGS -->
+    <section id="tab-channels" class="panel">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">多平台提醒通道配置</h2>
+            <div class="actions">
+              <button class="btn btn-cyan" onclick="testChannels()">发送测试推送</button>
+              <button class="btn btn-primary" onclick="saveChannels()">保存通道</button>
+            </div>
+          </div>
+          <div class="checks">
+            <label><input type="checkbox" id="ch-ntfy-en" /> ntfy</label>
+            <label><input type="checkbox" id="ch-gotify-en" /> Gotify</label>
+            <label><input type="checkbox" id="ch-feishu-en" /> 飞书机器人</label>
+            <label><input type="checkbox" id="ch-wecom-en" /> 企业微信</label>
+            <label><input type="checkbox" id="ch-ding-en" /> 钉钉</label>
+            <label><input type="checkbox" id="ch-wh-en" /> 通用 Webhook</label>
+          </div>
+          <div class="field"><label>ntfy Topic URL</label><input type="url" id="ch-ntfy-url" placeholder="https://ntfy.sh/my-adhd-topic" /></div>
+          <div class="field"><label>ntfy Bearer Token (可选)</label><input type="password" id="ch-ntfy-tok" /></div>
+          <div class="field"><label>Gotify URL</label><input type="url" id="ch-gotify-url" placeholder="https://gotify.example.com" /></div>
+          <div class="field"><label>Gotify App Token</label><input type="password" id="ch-gotify-tok" /></div>
+          <div class="field"><label>飞书 Webhook URL</label><input type="url" id="ch-feishu-url" /></div>
+          <div class="field"><label>企业微信 Webhook URL</label><input type="url" id="ch-wecom-url" /></div>
+          <div class="field"><label>钉钉 Webhook URL</label><input type="url" id="ch-ding-url" /></div>
+          <div class="field"><label>通用 Webhook URL</label><input type="url" id="ch-wh-url" /></div>
+          <div class="field"><label>通用 Webhook Headers (JSON)</label><input type="text" id="ch-wh-hdr" placeholder='{"Authorization":"Bearer ..."}' /></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">最近推送日志 (Push Logs)</h2>
+            <button class="btn" onclick="loadPushLogs()">刷新日志</button>
+          </div>
+          <div class="table-wrap" style="box-shadow:none; max-height:600px; overflow:auto">
+            <table>
+              <thead>
+                <tr><th>ID</th><th>TODO</th><th>通道</th><th>结果</th><th>详情</th><th>时间</th></tr>
+              </thead>
+              <tbody id="pushLogsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: DATA MANAGEMENT -->
+    <section id="tab-data" class="panel">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">TODO 队列快管</h2>
+            <button class="btn" onclick="loadTodosMemos()">刷新</button>
+          </div>
+          <div class="table-wrap" style="box-shadow:none; max-height:520px; overflow:auto">
+            <table>
+              <thead><tr><th>ID</th><th>内容</th><th>状态/频率</th><th>操作</th></tr></thead>
+              <tbody id="todosBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">最近碎片日记 (Memos)</h2>
+            <a class="btn" href="/api/memos/export.md" download="fuck-adhd-memos.md">导出 MD</a>
+          </div>
+          <div class="table-wrap" style="box-shadow:none; max-height:520px; overflow:auto">
+            <table>
+              <thead><tr><th>ID</th><th>正文</th><th>时间</th><th>操作</th></tr></thead>
+              <tbody id="memosBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- AUTH MODAL -->
+  <div class="modal-backdrop" id="authModal">
+    <div class="modal">
+      <h2 style="margin-top:0;font-weight:900">🔑 输入管理 Auth Token</h2>
+      <p style="font-size:13px;font-weight:700">当前后端开启了 `AUTH_TOKEN` 鉴权。请输入令牌以继续访问管理接口。</p>
+      <div class="field">
+        <label>AUTH_TOKEN</label>
+        <input type="password" id="authTokenInput" placeholder="输入 Bearer Token" />
+      </div>
+      <div class="row-actions" style="justify-content:flex-end">
+        <button class="btn" onclick="closeAuthModal()">取消</button>
+        <button class="btn btn-primary" onclick="submitAuthToken()">保存并验证</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const TOKEN_KEYS = ['fuck_adhd_admin_token', 'fuck_adhd_token'];
+    function getToken() {
+      for (const k of TOKEN_KEYS) {
+        const v = localStorage.getItem(k);
+        if (v) return v;
+      }
+      return '';
+    }
+    function setToken(v) {
+      if (v) {
+        localStorage.setItem('fuck_adhd_admin_token', v);
+        localStorage.setItem('fuck_adhd_token', v);
+      } else {
+        TOKEN_KEYS.forEach(k => localStorage.removeItem(k));
+      }
+    }
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3200);
+    }
+    async function api(path, opts = {}) {
+      const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+      const tok = getToken();
+      if (tok) headers['Authorization'] = 'Bearer ' + tok;
+      const res = await fetch(path, Object.assign({}, opts, { headers }));
+      if (res.status === 401) {
+        openAuthModal();
+        throw new Error('需要 Auth Token (401)');
+      }
+      const text = await res.text();
+      let data = {};
+      try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+      if (!res.ok) {
+        throw new Error(data.error || ('HTTP ' + res.status));
+      }
+      return data;
+    }
+
+    function openAuthModal() {
+      document.getElementById('authTokenInput').value = getToken();
+      document.getElementById('authModal').classList.add('show');
+    }
+    function closeAuthModal() {
+      document.getElementById('authModal').classList.remove('show');
+    }
+    async function submitAuthToken() {
+      const tok = document.getElementById('authTokenInput').value.trim();
+      setToken(tok);
+      closeAuthModal();
+      await loadAll();
+    }
+
+    // Tabs
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    function fmtTime(ms) {
+      if (!ms) return '-';
+      const d = new Date(ms);
+      return d.toLocaleString('zh-CN', { hour12: false });
+    }
+    function fmtUptime(sec) {
+      if (sec == null) return '--';
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      return `${h}h ${m}m ${s}s`;
+    }
+    function esc(str) {
+      return String(str || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function setBadge(id, enabled, dryRun, hasBridge) {
+      const el = document.getElementById(id);
+      if (hasBridge) { el.className = 'badge badge-info'; el.textContent = 'Bridge 转发'; }
+      else if (dryRun) { el.className = 'badge badge-warn'; el.textContent = 'DryRun 模拟'; }
+      else if (enabled) { el.className = 'badge badge-ok'; el.textContent = '原生已启用'; }
+      else { el.className = 'badge'; el.textContent = '未启用'; }
+    }
+
+    async function loadOverview() {
+      const ov = await api('/api/admin/overview');
+      document.getElementById('serverInfo').textContent =
+        `Listen: ${ov.listen_addr} | Auth: ${ov.auth_required ? '已开启' : '未开启'} | Started: ${fmtTime(ov.started_at)}`;
+      document.getElementById('stUptime').textContent = fmtUptime(ov.uptime_sec);
+      document.getElementById('stDbPath').textContent = ov.db_path || '-';
+      document.getElementById('stMemos').textContent = ov.stats.memos_count;
+      document.getElementById('stTodos').textContent = `${ov.stats.todos_open_count} / ${ov.stats.todos_done_count}`;
+      document.getElementById('stSse').textContent = `SSE 在线连接: ${ov.sse_clients}`;
+      document.getElementById('stSyns').textContent = `${ov.stats.syndications_count} (${ov.stats.syndications_fail_count} 失败)`;
+      document.getElementById('stPush').textContent = `${ov.stats.push_logs_count} (${ov.stats.push_logs_fail_count} 失败)`;
+    }
+
+    async function loadSyndicationConfig() {
+      const resp = await api('/api/settings/syndication');
+      const cfg = resp.syndication || resp;
+      const x = cfg.x || {}, b = cfg.bilibili || {}, n = cfg.netease || {};
+      document.getElementById('x-enabled').checked = !!x.enabled;
+      document.getElementById('x-dryRun').checked = !!x.dryRun;
+      document.getElementById('x-apiKey').value = x.apiKey || '';
+      document.getElementById('x-apiSecret').value = x.apiSecret || '';
+      document.getElementById('x-accessToken').value = x.accessToken || '';
+      document.getElementById('x-accessSecret').value = x.accessSecret || '';
+      document.getElementById('x-proxyUrl').value = x.proxyUrl || '';
+      document.getElementById('x-bridgeUrl').value = x.bridgeUrl || '';
+      document.getElementById('x-token').value = x.token || '';
+      setBadge('badge-x', x.enabled, x.dryRun, !!x.bridgeUrl);
+
+      document.getElementById('bili-enabled').checked = !!b.enabled;
+      document.getElementById('bili-dryRun').checked = !!b.dryRun;
+      document.getElementById('bili-cookie').value = b.cookie || '';
+      document.getElementById('bili-sessdata').value = b.sessdata || '';
+      document.getElementById('bili-biliJct').value = b.biliJct || '';
+      document.getElementById('bili-bridgeUrl').value = b.bridgeUrl || '';
+      document.getElementById('bili-token').value = b.token || '';
+      setBadge('badge-bilibili', b.enabled, b.dryRun, !!b.bridgeUrl);
+
+      document.getElementById('ne-enabled').checked = !!n.enabled;
+      document.getElementById('ne-dryRun').checked = !!n.dryRun;
+      document.getElementById('ne-cookie').value = n.cookie || '';
+      document.getElementById('ne-musicU').value = n.musicU || '';
+      document.getElementById('ne-csrf').value = n.csrf || '';
+      document.getElementById('ne-bridgeUrl').value = n.bridgeUrl || '';
+      document.getElementById('ne-token').value = n.token || '';
+      setBadge('badge-netease', n.enabled, n.dryRun, !!n.bridgeUrl);
+    }
+
+    function readSyndicationForm() {
+      return {
+        x: {
+          enabled: document.getElementById('x-enabled').checked,
+          dryRun: document.getElementById('x-dryRun').checked,
+          apiKey: document.getElementById('x-apiKey').value.trim(),
+          apiSecret: document.getElementById('x-apiSecret').value.trim(),
+          accessToken: document.getElementById('x-accessToken').value.trim(),
+          accessSecret: document.getElementById('x-accessSecret').value.trim(),
+          proxyUrl: document.getElementById('x-proxyUrl').value.trim(),
+          bridgeUrl: document.getElementById('x-bridgeUrl').value.trim(),
+          token: document.getElementById('x-token').value.trim(),
+        },
+        bilibili: {
+          enabled: document.getElementById('bili-enabled').checked,
+          dryRun: document.getElementById('bili-dryRun').checked,
+          cookie: document.getElementById('bili-cookie').value.trim(),
+          sessdata: document.getElementById('bili-sessdata').value.trim(),
+          biliJct: document.getElementById('bili-biliJct').value.trim(),
+          bridgeUrl: document.getElementById('bili-bridgeUrl').value.trim(),
+          token: document.getElementById('bili-token').value.trim(),
+        },
+        netease: {
+          enabled: document.getElementById('ne-enabled').checked,
+          dryRun: document.getElementById('ne-dryRun').checked,
+          cookie: document.getElementById('ne-cookie').value.trim(),
+          musicU: document.getElementById('ne-musicU').value.trim(),
+          csrf: document.getElementById('ne-csrf').value.trim(),
+          bridgeUrl: document.getElementById('ne-bridgeUrl').value.trim(),
+          token: document.getElementById('ne-token').value.trim(),
+        }
+      };
+    }
+
+    async function saveSyndication() {
+      const payload = readSyndicationForm();
+      await api('/api/settings/syndication', { method: 'PUT', body: JSON.stringify(payload) });
+      await loadSyndicationConfig();
+      showToast('POSSE 分发配置已保存');
+    }
+
+    function showResultBox(platform, ok, html) {
+      const box = document.getElementById('res-' + platform);
+      box.className = 'result-box show ' + (ok ? 'ok' : 'err');
+      box.innerHTML = html;
+    }
+
+    async function verifyPlatform(platform) {
+      try {
+        await saveSyndication();
+        showResultBox(platform, true, '⏳ 正在验证凭据...');
+        const res = await api(`/api/admin/syndication/${platform}/verify`, { method: 'POST', body: '{}' });
+        showResultBox(platform, true, `✅ 验证成功：${esc(res.account || 'OK')}`);
+      } catch (err) {
+        showResultBox(platform, false, `❌ 验证失败：${esc(err.message)}`);
+      }
+    }
+
+    async function testPlatform(platform) {
+      try {
+        await saveSyndication();
+        const inputMap = { x: 'x-testText', bilibili: 'bili-testText', netease: 'ne-testText' };
+        const text = document.getElementById(inputMap[platform]).value.trim();
+        showResultBox(platform, true, '⏳ 正在发送测试动态...');
+        const res = await api(`/api/admin/syndication/${platform}/test`, {
+          method: 'POST',
+          body: JSON.stringify({ text })
+        });
+        if (res.status === 'published' || res.status === 'mock_published') {
+          showResultBox(platform, true, `✅ ${esc(res.status)}：<a href="${esc(res.remote_url)}" target="_blank">${esc(res.remote_url)}</a>`);
+        } else {
+          showResultBox(platform, false, `⚠ ${esc(res.status)}：${esc(res.error || '未知原因')}`);
+        }
+      } catch (err) {
+        showResultBox(platform, false, `❌ 发送失败：${esc(err.message)}`);
+      }
+    }
+
+    async function loadSyndicationsHistory() {
+      const list = await api('/api/admin/syndications?limit=80');
+      const body = document.getElementById('synTableBody');
+      if (!list.length) {
+        body.innerHTML = '<tr><td colspan="7">暂无分发记录</td></tr>';
+        return;
+      }
+      body.innerHTML = list.map(row => {
+        const badgeCls = row.status === 'published' ? 'badge-ok'
+          : (row.status === 'mock_published' ? 'badge-warn' : 'badge-err');
+        const linkOrErr = row.remote_url
+          ? `<a href="${esc(row.remote_url)}" target="_blank">${esc(row.remote_url)}</a>`
+          : `<span style="color:#b91c1c">${esc(row.error || '-')}</span>`;
+        return `<tr>
+          <td class="mono">#${row.id}<br><small>M#${row.memo_id}</small></td>
+          <td><strong>${esc(row.platform.toUpperCase())}</strong></td>
+          <td><span class="badge ${badgeCls}">${esc(row.status)}</span></td>
+          <td>${esc((row.memo_content || '').slice(0, 90))}</td>
+          <td style="max-width:300px;word-break:break-all">${linkOrErr}</td>
+          <td class="mono" style="font-size:11px">${fmtTime(row.updated_at)}</td>
+          <td><button class="btn btn-cyan" onclick="retrySyndication(${row.id})">重试</button></td>
+        </tr>`;
+      }).join('');
+    }
+
+    async function retrySyndication(id) {
+      try {
+        const res = await api(`/api/admin/syndications/${id}/retry`, { method: 'POST', body: '{}' });
+        showToast(`重试完成：${res.status}`);
+        await Promise.all([loadSyndicationsHistory(), loadOverview()]);
+      } catch (err) {
+        showToast('重试失败: ' + err.message);
+      }
+    }
+
+    async function loadChannels() {
+      const resp = await api('/api/settings/channels');
+      const ch = resp.channels || resp;
+      document.getElementById('ch-ntfy-en').checked = !!(ch.ntfy && ch.ntfy.enabled);
+      document.getElementById('ch-ntfy-url').value = (ch.ntfy && ch.ntfy.url) || '';
+      document.getElementById('ch-ntfy-tok').value = (ch.ntfy && ch.ntfy.token) || '';
+      document.getElementById('ch-gotify-en').checked = !!(ch.gotify && ch.gotify.enabled);
+      document.getElementById('ch-gotify-url').value = (ch.gotify && ch.gotify.url) || '';
+      document.getElementById('ch-gotify-tok').value = (ch.gotify && ch.gotify.token) || '';
+      document.getElementById('ch-feishu-en').checked = !!(ch.feishu && ch.feishu.enabled);
+      document.getElementById('ch-feishu-url').value = (ch.feishu && ch.feishu.webhookUrl) || '';
+      document.getElementById('ch-wecom-en').checked = !!(ch.wecom && ch.wecom.enabled);
+      document.getElementById('ch-wecom-url').value = (ch.wecom && ch.wecom.webhookUrl) || '';
+      document.getElementById('ch-ding-en').checked = !!(ch.dingtalk && ch.dingtalk.enabled);
+      document.getElementById('ch-ding-url').value = (ch.dingtalk && ch.dingtalk.webhookUrl) || '';
+      document.getElementById('ch-wh-en').checked = !!(ch.webhook && ch.webhook.enabled);
+      document.getElementById('ch-wh-url').value = (ch.webhook && ch.webhook.url) || '';
+      document.getElementById('ch-wh-hdr').value = (ch.webhook && ch.webhook.headersJson) || '';
+    }
+
+    async function saveChannels() {
+      const payload = {
+        ntfy: { enabled: document.getElementById('ch-ntfy-en').checked, url: document.getElementById('ch-ntfy-url').value.trim(), token: document.getElementById('ch-ntfy-tok').value.trim() },
+        gotify: { enabled: document.getElementById('ch-gotify-en').checked, url: document.getElementById('ch-gotify-url').value.trim(), token: document.getElementById('ch-gotify-tok').value.trim() },
+        feishu: { enabled: document.getElementById('ch-feishu-en').checked, webhookUrl: document.getElementById('ch-feishu-url').value.trim() },
+        wecom: { enabled: document.getElementById('ch-wecom-en').checked, webhookUrl: document.getElementById('ch-wecom-url').value.trim() },
+        dingtalk: { enabled: document.getElementById('ch-ding-en').checked, webhookUrl: document.getElementById('ch-ding-url').value.trim() },
+        webhook: { enabled: document.getElementById('ch-wh-en').checked, url: document.getElementById('ch-wh-url').value.trim(), headersJson: document.getElementById('ch-wh-hdr').value.trim() },
+      };
+      await api('/api/settings/channels', { method: 'PUT', body: JSON.stringify(payload) });
+      showToast('推送通道配置已保存');
+    }
+
+    async function testChannels() {
+      await saveChannels();
+      const res = await api('/api/settings/channels/test', { method: 'POST', body: '{}' });
+      showToast(`已触发测试推送 (${(res.results || []).length} 条记录)`);
+      await loadPushLogs();
+    }
+
+    async function loadPushLogs() {
+      const resp = await api('/api/push-logs?limit=50');
+      const logs = resp.logs || [];
+      const body = document.getElementById('pushLogsBody');
+      if (!logs.length) {
+        body.innerHTML = '<tr><td colspan="6">暂无推送日志</td></tr>';
+        return;
+      }
+      body.innerHTML = logs.map(l => `<tr>
+        <td class="mono">#${l.id}</td>
+        <td class="mono">${l.todo_id || '-'}</td>
+        <td><strong>${esc(l.channel)}</strong></td>
+        <td><span class="badge ${l.ok ? 'badge-ok' : 'badge-err'}">${l.ok ? 'OK' : 'FAIL'}</span></td>
+        <td style="max-width:240px;word-break:break-all">${esc(l.detail)}</td>
+        <td class="mono" style="font-size:11px">${fmtTime(l.created_at)}</td>
+      </tr>`).join('');
+    }
+
+    async function loadTodosMemos() {
+      const [todosResp, memosResp] = await Promise.all([
+        api('/api/todos?includeDone=1'),
+        api('/api/memos?limit=40')
+      ]);
+      const todos = todosResp.todos || [];
+      const memos = memosResp.memos || [];
+      document.getElementById('todosBody').innerHTML = todos.length ? todos.map(t => `<tr>
+        <td class="mono">#${t.id}</td>
+        <td>${esc(t.title)}</td>
+        <td><span class="badge ${t.status === 'open' ? 'badge-warn' : 'badge-ok'}">${t.status}</span> <small>${t.remind_interval_min}m</small></td>
+        <td>
+          ${t.status === 'open' ? `<button class="btn btn-green" onclick="completeTodo(${t.id})">完成</button>` : ''}
+          <button class="btn btn-red" onclick="deleteTodo(${t.id})">删</button>
+        </td>
+      </tr>`).join('') : '<tr><td colspan="4">暂无 TODO</td></tr>';
+
+      document.getElementById('memosBody').innerHTML = memos.length ? memos.map(m => `<tr>
+        <td class="mono">#${m.id}</td>
+        <td style="white-space:pre-wrap;max-width:300px">${esc(m.content)}</td>
+        <td class="mono" style="font-size:11px">${fmtTime(m.created_at)}</td>
+        <td><button class="btn btn-red" onclick="deleteMemo(${m.id})">删</button></td>
+      </tr>`).join('') : '<tr><td colspan="4">暂无日记</td></tr>';
+    }
+
+    async function completeTodo(id) {
+      await api(`/api/todos/${id}/done`, { method: 'POST', body: '{}' });
+      await Promise.all([loadTodosMemos(), loadOverview()]);
+    }
+    async function deleteTodo(id) {
+      await api(`/api/todos/${id}`, { method: 'DELETE' });
+      await Promise.all([loadTodosMemos(), loadOverview()]);
+    }
+    async function deleteMemo(id) {
+      await api(`/api/memos/${id}`, { method: 'DELETE' });
+      await Promise.all([loadTodosMemos(), loadOverview()]);
+    }
+
+    document.getElementById('btnRefresh').onclick = loadAll;
+    document.getElementById('btnAuth').onclick = openAuthModal;
+    document.getElementById('btnTick').onclick = async () => {
+      const res = await api('/api/admin/scheduler/tick', { method: 'POST', body: '{}' });
+      showToast(`已触发调度 Tick (${fmtTime(res.ticked_at)})`);
+      await Promise.all([loadOverview(), loadPushLogs()]);
+    };
+    document.getElementById('btnBackup').onclick = async () => {
+      try {
+        const headers = {};
+        const tok = getToken();
+        if (tok) headers['Authorization'] = 'Bearer ' + tok;
+        const res = await fetch('/api/admin/backup.db', { headers });
+        if (res.status === 401) { openAuthModal(); return; }
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `fuck-adhd-backup-${Date.now()}.db`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('SQLite 备份已下载');
+      } catch (e) {
+        showToast('下载备份失败: ' + e.message);
+      }
+    };
+
+    async function loadAll() {
+      try {
+        await Promise.all([
+          loadOverview(),
+          loadSyndicationConfig(),
+          loadSyndicationsHistory(),
+          loadChannels(),
+          loadPushLogs(),
+          loadTodosMemos(),
+        ]);
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    loadAll();
+  </script>
+</body>
+</html>

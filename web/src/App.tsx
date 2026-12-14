@@ -318,6 +318,13 @@ export default function App() {
           </button>
 
           <a
+            href="/admin"
+            className="nb-btn px-2.5 py-1.5 text-xs no-underline inline-flex items-center"
+          >
+            管理后台
+          </a>
+
+          <a
             href="/api/memos/export.md"
             download="fuck-adhd-memos.md"
             className="nb-btn px-2.5 py-1.5 text-xs no-underline inline-flex items-center"

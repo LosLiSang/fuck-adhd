@@ -341,71 +341,95 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           </>
         ) : (
           <form onSubmit={savePosse} className="flex flex-col gap-3">
-            <p className="text-xs p-3 border-2 border-[var(--color-ink)] bg-[var(--color-slab)] m-0">
-              为每个平台配置独立的 Bridge HTTP 适配器地址（接收 POST JSON <code>{`{platform, memoId, content}`}</code> 返回 <code>{`{ok, url}`}</code>）。未填地址且开启「本地模拟」时，点击分发会记录模拟成功方便本地测试。
-            </p>
+            <div className="text-xs p-3 border-2 border-[var(--color-ink)] bg-[var(--color-slab)] flex flex-wrap items-center justify-between gap-2">
+              <span>
+                已支持 Go 原生直连（X OAuth 1.0a / B站 Cookie / 网易云 WEAPI）与可选 Bridge 转发。关闭「DryRun」并启用即走真实发送。
+              </span>
+              <a
+                href="/admin"
+                className="nb-btn nb-btn-primary px-2.5 py-1 text-[11px] no-underline shrink-0"
+              >
+                去 /admin 配置凭据与测试 ↗
+              </a>
+            </div>
             {(
               [
-                ['x', 'X (Twitter) Bridge'],
-                ['bilibili', '哔哩哔哩动态 Bridge'],
-                ['netease', '网易云音乐动态 Bridge'],
+                ['x', 'X (Twitter)'],
+                ['bilibili', '哔哩哔哩动态'],
+                ['netease', '网易云音乐动态'],
               ] as const
-            ).map(([key, label]) => (
-              <div key={key} className="nb-card p-3 flex flex-col gap-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="flex items-center gap-2 font-bold text-xs cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={syndication[key].enabled}
-                      onChange={(e) =>
-                        setSyndication({
-                          ...syndication,
-                          [key]: { ...syndication[key], enabled: e.target.checked },
-                        })
-                      }
-                    />
-                    <span>{label}</span>
-                  </label>
-                  <label className="flex items-center gap-1.5 text-xs font-bold cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={syndication[key].dryRun}
-                      onChange={(e) =>
-                        setSyndication({
-                          ...syndication,
-                          [key]: { ...syndication[key], dryRun: e.target.checked },
-                        })
-                      }
-                    />
-                    <span>本地模拟 (DryRun)</span>
-                  </label>
+            ).map(([key, label]) => {
+              const item = syndication[key];
+              const hasNativeCreds =
+                key === 'x'
+                  ? Boolean(syndication.x.apiKey && syndication.x.accessToken)
+                  : key === 'bilibili'
+                    ? Boolean(syndication.bilibili.cookie || (syndication.bilibili.sessdata && syndication.bilibili.biliJct))
+                    : Boolean(syndication.netease.cookie || (syndication.netease.musicU && syndication.netease.csrf));
+              return (
+                <div key={key} className="nb-card p-3 flex flex-col gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <label className="flex items-center gap-2 font-bold text-xs cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={item.enabled}
+                          onChange={(e) =>
+                            setSyndication({
+                              ...syndication,
+                              [key]: { ...item, enabled: e.target.checked },
+                            })
+                          }
+                        />
+                        <span>{label}</span>
+                      </label>
+                      {hasNativeCreds && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 border border-[var(--color-ink)] bg-[var(--color-acid-lime)] text-black">
+                          已配置原生凭据
+                        </span>
+                      )}
+                    </div>
+                    <label className="flex items-center gap-1.5 text-xs font-bold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={item.dryRun}
+                        onChange={(e) =>
+                          setSyndication({
+                            ...syndication,
+                            [key]: { ...item, dryRun: e.target.checked },
+                          })
+                        }
+                      />
+                      <span>本地模拟 (DryRun)</span>
+                    </label>
+                  </div>
+                  <input
+                    type="url"
+                    value={item.bridgeUrl}
+                    onChange={(e) =>
+                      setSyndication({
+                        ...syndication,
+                        [key]: { ...item, bridgeUrl: e.target.value },
+                      })
+                    }
+                    placeholder={`可选 Bridge URL，如 http://127.0.0.1:4100/publish/${key}`}
+                    className="nb-input px-2.5 py-1.5 text-xs"
+                  />
+                  <input
+                    type="password"
+                    value={item.token}
+                    onChange={(e) =>
+                      setSyndication({
+                        ...syndication,
+                        [key]: { ...item, token: e.target.value },
+                      })
+                    }
+                    placeholder="可选 Bridge Bearer Token"
+                    className="nb-input px-2.5 py-1.5 text-xs"
+                  />
                 </div>
-                <input
-                  type="url"
-                  value={syndication[key].bridgeUrl}
-                  onChange={(e) =>
-                    setSyndication({
-                      ...syndication,
-                      [key]: { ...syndication[key], bridgeUrl: e.target.value },
-                    })
-                  }
-                  placeholder={`http://127.0.0.1:4100/publish/${key}`}
-                  className="nb-input px-2.5 py-1.5 text-xs"
-                />
-                <input
-                  type="password"
-                  value={syndication[key].token}
-                  onChange={(e) =>
-                    setSyndication({
-                      ...syndication,
-                      [key]: { ...syndication[key], token: e.target.value },
-                    })
-                  }
-                  placeholder="可选 Bridge Bearer Token"
-                  className="nb-input px-2.5 py-1.5 text-xs"
-                />
-              </div>
-            ))}
+              );
+            })}
             <div className="flex justify-end mt-1">
               <button type="submit" className="nb-btn nb-btn-primary px-4 py-2 text-xs">
                 保存分发配置
