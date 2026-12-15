@@ -61,6 +61,12 @@ export const api = {
       body: JSON.stringify({ minutes }),
     }),
 
+  nextRoundTodo: (id: number, note: string, afterMinutes: number) =>
+    request<{ todo: Todo }>(`/api/todos/${id}/next-round`, {
+      method: 'POST',
+      body: JSON.stringify({ note, afterMinutes }),
+    }),
+
   remindNow: (id: number, forceBomb = false) =>
     request<{ ok: boolean }>(`/api/todos/${id}/remind-now`, {
       method: 'POST',

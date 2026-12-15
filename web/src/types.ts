@@ -23,6 +23,8 @@ export interface Todo {
   status: 'open' | 'done';
   remind_interval_min: number;
   remind_count?: number;
+  round?: number;
+  stage_note?: string;
   next_remind_at: number | null;
   last_reminded_at: number | null;
   created_at: number;

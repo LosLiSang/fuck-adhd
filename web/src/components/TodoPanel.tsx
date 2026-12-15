@@ -10,6 +10,7 @@ interface TodoPanelProps {
   onDone: (id: number) => Promise<void>;
   onReopen: (id: number) => Promise<void>;
   onSnooze: (id: number) => Promise<void>;
+  onNextRound: (todo: Todo) => void;
   onPoke: (id: number) => Promise<void>;
   onStartSprint: (todo: Todo) => void;
   onDelete: (id: number) => Promise<void>;
@@ -67,6 +68,7 @@ export function TodoPanel({
   onDone,
   onReopen,
   onSnooze,
+  onNextRound,
   onPoke,
   onStartSprint,
   onDelete,
@@ -196,14 +198,26 @@ export function TodoPanel({
                 } ${isDone ? '!bg-[var(--color-slab)] !shadow-none hover:!transform-none' : ''}`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span
-                    className={`nb-heading text-[17px] leading-snug break-words ${
-                      isDone ? 'line-through decoration-2' : ''
-                    }`}
-                  >
-                    {t.title}
-                  </span>
+                  <div className="flex items-start gap-1.5 flex-wrap min-w-0">
+                    {(t.round ?? 1) > 1 && (
+                      <span className="inline-block shrink-0 text-[11px] font-bold px-1.5 py-0.5 border-2 border-[var(--color-ink)] bg-[var(--color-electric-cyan)] text-black">
+                        R{t.round}
+                      </span>
+                    )}
+                    <span
+                      className={`nb-heading text-[17px] leading-snug break-words ${
+                        isDone ? 'line-through decoration-2' : ''
+                      }`}
+                    >
+                      {t.title}
+                    </span>
+                  </div>
                 </div>
+                {!isDone && t.stage_note && (
+                  <div className="text-xs font-bold px-2 py-1 border-l-[3px] border-[var(--color-ink)] bg-[var(--color-slab)] break-words">
+                    ↪ 上回合：{t.stage_note}
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <span
@@ -238,6 +252,14 @@ export function TodoPanel({
                           className="nb-btn nb-btn-primary px-2 py-1 text-[11px]"
                         >
                           完成
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onNextRound(t)}
+                          title="本回合已交办/推进，设置几小时后再提醒跟进"
+                          className="nb-btn px-2 py-1 text-[11px]"
+                        >
+                          ⏭ 下回合
                         </button>
                         <button
                           type="button"

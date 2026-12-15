@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -80,6 +81,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/todos/{id}/done", s.withAuth(s.handleCompleteTodo))
 	s.mux.HandleFunc("POST /api/todos/{id}/reopen", s.withAuth(s.handleReopenTodo))
 	s.mux.HandleFunc("POST /api/todos/{id}/snooze", s.withAuth(s.handleSnoozeTodo))
+	s.mux.HandleFunc("POST /api/todos/{id}/next-round", s.withAuth(s.handleNextRoundTodo))
 	s.mux.HandleFunc("POST /api/todos/{id}/remind-now", s.withAuth(s.handleRemindNow))
 
 	s.mux.HandleFunc("GET /api/settings/channels", s.withAuth(s.handleGetChannels))
@@ -519,6 +521,40 @@ func (s *Server) handleSnoozeTodo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	todo, err := s.store.SnoozeTodo(id, body.Minutes)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"todo": todo})
+}
+
+func (s *Server) handleNextRoundTodo(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid todo id"})
+		return
+	}
+	var body struct {
+		Note         string  `json:"note"`
+		AfterMinutes int     `json:"afterMinutes"`
+		AfterHours   float64 `json:"afterHours"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	afterMin := body.AfterMinutes
+	if afterMin <= 0 && body.AfterHours > 0 {
+		afterMin = int(math.Round(body.AfterHours * 60))
+	}
+	if afterMin <= 0 {
+		afterMin = 120
+	}
+	todo, err := s.store.NextRoundTodo(id, body.Note, afterMin)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, store.ErrNotFound) {

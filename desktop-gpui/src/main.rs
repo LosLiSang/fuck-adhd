@@ -452,8 +452,12 @@ struct FocusNoteApp {
     floating_hud: bool,
     selected_interval: i64,
     sprint: Option<(i64, String, i64)>,
+    next_round_target: Option<(i64, String, i64)>,
+    next_round_after_min: i64,
     todo_input: Entity<InputState>,
     custom_interval_input: Entity<InputState>,
+    next_round_note_input: Entity<InputState>,
+    next_round_custom_input: Entity<InputState>,
     memo_input: Entity<TextareaState>,
     sse_rx: mpsc::Receiver<SseReminder>,
     tray_rx: mpsc::Receiver<TrayCommand>,
@@ -472,6 +476,12 @@ impl FocusNoteApp {
         });
         let custom_interval_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("自定义: 2h/2d/45m")
+        });
+        let next_round_note_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("这回合做了啥 / 等谁回复？(可选)")
+        });
+        let next_round_custom_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("自定义: 4h/2d")
         });
         let memo_input = cx.new(|cx| {
             TextareaState::new(window, cx).placeholder("想到什么写什么… 支持 #标签，Ctrl+Enter 秒存")
@@ -526,8 +536,12 @@ impl FocusNoteApp {
             floating_hud: false,
             selected_interval: 15,
             sprint: None,
+            next_round_target: None,
+            next_round_after_min: 120,
             todo_input,
             custom_interval_input,
+            next_round_note_input,
+            next_round_custom_input,
             memo_input,
             sse_rx,
             tray_rx,
@@ -1038,6 +1052,134 @@ impl FocusNoteApp {
         )
     }
 
+    fn open_next_round(&mut self, id: i64, title: String, round: i64, window: &mut Window, cx: &mut Context<Self>) {
+        self.next_round_target = Some((id, title, round.max(1)));
+        self.next_round_after_min = 120;
+        self.next_round_note_input.update(cx, |s, cx| s.set_value("", window, cx));
+        self.next_round_custom_input.update(cx, |s, cx| s.set_value("", window, cx));
+        cx.notify();
+    }
+
+    fn submit_next_round(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((todo_id, _, cur_round)) = self.next_round_target.take() else {
+            return;
+        };
+        let note = self.next_round_note_input.read(cx).value().trim().to_string();
+        let custom_raw = self.next_round_custom_input.read(cx).value().to_string();
+        let after_min = parse_custom_interval_min(&custom_raw).unwrap_or(self.next_round_after_min);
+        self.next_round_note_input.update(cx, |s, cx| s.set_value("", window, cx));
+        self.next_round_custom_input.update(cx, |s, cx| s.set_value("", window, cx));
+        let msg = if after_min >= 60 {
+            format!("⏭ 已进入第 {} 回合（{}后提醒）", cur_round + 1, format_interval_short(after_min))
+        } else {
+            format!("⏭ 已进入第 {} 回合", cur_round + 1)
+        };
+        self.status_msg = msg;
+        self.run_action(cx, "已安排下一回合跟进", move |base| {
+            api::next_round_todo(&base, todo_id, &note, after_min)
+        });
+    }
+
+    fn render_next_round_panel(&self, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        let (_, title, cur_round) = self.next_round_target.as_ref()?;
+        let cur_round = *cur_round;
+        let custom_raw = self.next_round_custom_input.read(cx).value().to_string();
+        let effective_min = parse_custom_interval_min(&custom_raw).unwrap_or(self.next_round_after_min);
+
+        Some(
+            div()
+                .v_flex()
+                .gap_1p5()
+                .bg(p.surface)
+                .border_2()
+                .border_color(p.border)
+                .shadow(vec![hard_shadow(p.border, 4.)])
+                .p_2p5()
+                .child(
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_1p5()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::BLACK)
+                                .truncate()
+                                .child(format!("⏭ R{cur_round} → R{}：{title}", cur_round + 1)),
+                        )
+                        .child(
+                            flat_btn("nr-cancel", "✕", p.surface, p.muted, p.hot_pink, p.border)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.next_round_target = None;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .bg(p.surface)
+                        .border_1()
+                        .border_color(p.border)
+                        .child(Input::new(&self.next_round_note_input).appearance(false)),
+                )
+                .child(
+                    div()
+                        .h_flex()
+                        .flex_wrap()
+                        .gap_1()
+                        .items_center()
+                        .children(
+                            [(60, "1H"), (120, "2H"), (360, "6H"), (1440, "1D"), (4320, "3D")]
+                                .into_iter()
+                                .map(|(mins, label)| {
+                                    let active = custom_raw.trim().is_empty() && self.next_round_after_min == mins;
+                                    flat_btn(
+                                        ("nr-chip", mins as u64),
+                                        label,
+                                        if active { p.ink } else { p.slab },
+                                        if active { p.acid_lime } else { p.ink },
+                                        p.hover_bg,
+                                        p.border,
+                                    )
+                                    .font_family(MONO_FONT)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.next_round_after_min = mins;
+                                        this.next_round_custom_input
+                                            .update(cx, |s, cx| s.set_value("", window, cx));
+                                        cx.notify();
+                                    }))
+                                }),
+                        )
+                        .child(
+                            div()
+                                .w(px(96.))
+                                .bg(p.surface)
+                                .border_1()
+                                .border_color(p.border)
+                                .child(Input::new(&self.next_round_custom_input).appearance(false)),
+                        ),
+                )
+                .child(
+                    div()
+                        .h_flex()
+                        .justify_end()
+                        .child(
+                            cta_btn(
+                                "nr-confirm",
+                                format!("⏭ 进入下回合（{}后提醒）", format_interval_short(effective_min)),
+                                p.acid_lime,
+                                rgb(0x161614).into(),
+                                p,
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.submit_next_round(window, cx);
+                            })),
+                        ),
+                ),
+        )
+    }
+
     fn render_floating_hud(&self, p: Palette, now: i64, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .v_flex()
@@ -1046,6 +1188,7 @@ impl FocusNoteApp {
             .p_2p5()
             .gap_2()
             .when_some(self.render_sprint_bar(p, now, cx), |this, bar| this.child(bar))
+            .when_some(self.render_next_round_panel(p, cx), |this, nr| this.child(nr))
             .child(
                 div()
                     .v_flex()
@@ -1087,11 +1230,42 @@ impl FocusNoteApp {
                                     .gap_0p5()
                                     .child(
                                         div()
-                                            .text_sm()
-                                            .font_weight(FontWeight::BOLD)
-                                            .truncate()
-                                            .child(t.title.clone()),
+                                            .h_flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .when(t.round > 1, |d| {
+                                                d.child(
+                                                    div()
+                                                        .font_family(MONO_FONT)
+                                                        .bg(p.electric_cyan)
+                                                        .text_color(rgb(0x161614))
+                                                        .border_1()
+                                                        .border_color(p.border)
+                                                        .px_1()
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::BOLD)
+                                                        .child(format!("R{}", t.round)),
+                                                )
+                                            })
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .truncate()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .child(t.title.clone()),
+                                            ),
                                     )
+                                    .when(!t.stage_note.is_empty(), |d| {
+                                        d.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(p.muted)
+                                                .truncate()
+                                                .child(format!("↪ {}", t.stage_note)),
+                                        )
+                                    })
                                     .child(
                                         div()
                                             .h_flex()
@@ -1140,6 +1314,23 @@ impl FocusNoteApp {
                                             let sprint_title = t.title.clone();
                                             move |this, _, _, cx| {
                                                 this.start_sprint(id, sprint_title.clone(), cx);
+                                            }
+                                        })),
+                                    )
+                                    .child(
+                                        flat_btn(
+                                            ("hud-nr", id as u64),
+                                            "⏭",
+                                            p.surface,
+                                            p.ink,
+                                            p.electric_cyan,
+                                            p.border,
+                                        )
+                                        .on_click(cx.listener({
+                                            let nr_title = t.title.clone();
+                                            let nr_round = t.round;
+                                            move |this, _, window, cx| {
+                                                this.open_next_round(id, nr_title.clone(), nr_round, window, cx);
                                             }
                                         })),
                                     )
@@ -1220,6 +1411,7 @@ impl FocusNoteApp {
             .p_3()
             .gap_3()
             .when_some(self.render_sprint_bar(p, now, cx), |this, bar| this.child(bar))
+            .when_some(self.render_next_round_panel(p, cx), |this, nr| this.child(nr))
             .when_some(overdue_todo, |this, due| {
                 let due_id = due.id;
                 this.child(
@@ -1447,10 +1639,39 @@ impl FocusNoteApp {
                                             .p_2p5()
                                             .child(
                                                 div()
-                                                    .text_sm()
-                                                    .font_weight(FontWeight::BOLD)
-                                                    .child(t.title.clone()),
+                                                    .h_flex()
+                                                    .items_center()
+                                                    .gap_1p5()
+                                                    .when(t.round > 1, |d| {
+                                                        d.child(
+                                                            div()
+                                                                .font_family(MONO_FONT)
+                                                                .bg(p.electric_cyan)
+                                                                .text_color(rgb(0x161614))
+                                                                .border_1()
+                                                                .border_color(p.border)
+                                                                .px_1p5()
+                                                                .py_0p5()
+                                                                .text_xs()
+                                                                .font_weight(FontWeight::BOLD)
+                                                                .child(format!("R{}", t.round)),
+                                                        )
+                                                    })
+                                                    .child(
+                                                        div()
+                                                            .text_sm()
+                                                            .font_weight(FontWeight::BOLD)
+                                                            .child(t.title.clone()),
+                                                    ),
                                             )
+                                            .when(!t.stage_note.is_empty(), |d| {
+                                                d.child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(p.muted)
+                                                        .child(format!("↪ 上回合：{}", t.stage_note)),
+                                                )
+                                            })
                                             .child(
                                                 div()
                                                     .h_flex()
@@ -1514,6 +1735,23 @@ impl FocusNoteApp {
                                                                     this.run_action(cx, "已完成", move |base| {
                                                                         api::complete_todo(&base, id)
                                                                     });
+                                                                })),
+                                                            )
+                                                            .child(
+                                                                flat_btn(
+                                                                    ("todo-nr", id as u64),
+                                                                    "下回合",
+                                                                    p.surface,
+                                                                    p.ink,
+                                                                    p.electric_cyan,
+                                                                    p.border,
+                                                                )
+                                                                .on_click(cx.listener({
+                                                                    let nr_title = t.title.clone();
+                                                                    let nr_round = t.round;
+                                                                    move |this, _, window, cx| {
+                                                                        this.open_next_round(id, nr_title.clone(), nr_round, window, cx);
+                                                                    }
                                                                 })),
                                                             )
                                                             .child(

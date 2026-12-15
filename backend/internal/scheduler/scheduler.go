@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -127,18 +128,26 @@ func formatIntervalCN(mins int) string {
 }
 
 func formatEscalatedCopy(todo store.Todo) (string, string) {
+	roundTag := ""
+	if todo.Round > 1 {
+		roundTag = fmt.Sprintf("[第%d回合跟进] ", todo.Round)
+	}
+	notePrefix := ""
+	if cleanNote := strings.TrimSpace(todo.StageNote); cleanNote != "" {
+		notePrefix = "上回合：" + cleanNote + " · "
+	}
 	switch {
 	case todo.RemindCount >= 3:
-		return fmt.Sprintf("🚨🔥 [第%d次轰炸·别逃避] %s", todo.RemindCount, todo.Title),
-			"已进入 ADHD 轰炸模式！立刻动起来，做完点「搞定了」或主动点「+15m 延后」才能停火。"
+		return fmt.Sprintf("🚨🔥 %s[第%d次轰炸·别逃避] %s", roundTag, todo.RemindCount, todo.Title),
+			notePrefix + "已进入 ADHD 轰炸模式！立刻动起来，做完点「搞定了」或推进「下一回合」才能停火。"
 	case todo.RemindCount == 2:
-		return fmt.Sprintf("⚠️ [第2次催办] %s", todo.Title),
-			"你已经忽略过 1 次了！别想着完美做完，现在只做前 60 秒。"
+		return fmt.Sprintf("⚠️ %s[第2次催办] %s", roundTag, todo.Title),
+			notePrefix + "你已经忽略过 1 次了！别想着完美做完，现在只做前 60 秒。"
 	default:
-		body := "到点提醒 · 点开处理或延后"
+		body := notePrefix + "到点提醒 · 点开处理、推进下回合或延后"
 		if todo.RemindIntervalMin > 0 {
-			body = fmt.Sprintf("每 %s提醒 · 点开处理或再延后", formatIntervalCN(todo.RemindIntervalMin))
+			body = fmt.Sprintf("%s每 %s提醒 · 点开处理或推进下回合", notePrefix, formatIntervalCN(todo.RemindIntervalMin))
 		}
-		return "提醒：" + todo.Title, body
+		return "提醒：" + roundTag + todo.Title, body
 	}
 }

@@ -14,7 +14,7 @@ android/local.properties
 android/.idea/
 
 # Local runtime & secrets
-data/
+/data/
 *.db
 *.db-wal
 *.db-shm

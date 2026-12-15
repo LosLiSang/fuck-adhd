@@ -26,6 +26,10 @@ pub struct Memo {
     pub syndications: Vec<Syndication>,
 }
 
+fn default_round() -> i64 {
+    1
+}
+
 #[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
 pub struct Todo {
@@ -35,6 +39,10 @@ pub struct Todo {
     pub remind_interval_min: i64,
     #[serde(default)]
     pub remind_count: i64,
+    #[serde(default = "default_round")]
+    pub round: i64,
+    #[serde(default)]
+    pub stage_note: String,
     pub next_remind_at: Option<i64>,
     pub created_at: i64,
 }
@@ -132,6 +140,17 @@ pub fn snooze_todo(base_url: &str, id: i64, minutes: i64) -> Result<(), String> 
     ureq::post(&url)
         .send_json(SnoozeReq { minutes })
         .map_err(|e| format!("POST snooze: {e}"))?;
+    Ok(())
+}
+
+pub fn next_round_todo(base_url: &str, id: i64, note: &str, after_minutes: i64) -> Result<(), String> {
+    let url = format!("{base_url}/api/todos/{id}/next-round");
+    ureq::post(&url)
+        .send_json(serde_json::json!({
+            "note": note,
+            "afterMinutes": after_minutes,
+        }))
+        .map_err(|e| format!("POST next-round: {e}"))?;
     Ok(())
 }
 

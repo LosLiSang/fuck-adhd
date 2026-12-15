@@ -3,6 +3,7 @@ import { api, UnauthorizedError } from './api';
 import { AuthModal } from './components/AuthModal';
 import { MemoPanel } from './components/MemoPanel';
 import { MobileFocusView } from './components/MobileFocusView';
+import { NextRoundModal } from './components/NextRoundModal';
 import { SyndicateModal } from './components/SyndicateModal';
 import { TodoPanel } from './components/TodoPanel';
 import type { Memo, ReminderEvent, Todo } from './types';
@@ -50,6 +51,7 @@ export default function App() {
   const [sseOnline, setSseOnline] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
   const [syndicateTarget, setSyndicateTarget] = useState<Memo | null>(null);
+  const [nextRoundTarget, setNextRoundTarget] = useState<Todo | null>(null);
   const [activeAlert, setActiveAlert] = useState<ReminderEvent | null>(null);
   const [sprint, setSprint] = useState<{ todoId: number; title: string; remainingSec: number } | null>(null);
   const [toast, setToast] = useState('');
@@ -463,6 +465,28 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => {
+                    const matched = todos.find((x) => x.id === activeAlert.todoId);
+                    setActiveAlert(null);
+                    setNextRoundTarget(
+                      matched || {
+                        id: activeAlert.todoId!,
+                        title: activeAlert.title || '当前任务',
+                        status: 'open',
+                        remind_interval_min: 60,
+                        next_remind_at: null,
+                        last_reminded_at: null,
+                        created_at: Date.now(),
+                        completed_at: null,
+                      }
+                    );
+                  }}
+                  className="nb-btn px-3 py-1.5 text-xs"
+                >
+                  ⏭ 下一回合
+                </button>
+                <button
+                  type="button"
                   onClick={async () => {
                     await api.snoozeTodo(activeAlert.todoId!, 15);
                     setActiveAlert(null);
@@ -518,6 +542,7 @@ export default function App() {
               await loadTodos();
               showToast('已推迟 15 分钟');
             }}
+            onNextRound={(t) => setNextRoundTarget(t)}
             onPoke={async (id) => {
               await api.remindNow(id, true);
               vibrate([90, 40, 90]);
@@ -551,6 +576,7 @@ export default function App() {
               await loadTodos();
               showToast('✓ 已搞定');
             }}
+            onNextRound={(t) => setNextRoundTarget(t)}
             onSnooze={async (id) => {
               await api.snoozeTodo(id, 15);
               await loadTodos();
@@ -646,6 +672,17 @@ export default function App() {
           await api.syndicateMemo(memoId, platforms);
           await loadMemos();
           showToast('已提交社交分发');
+        }}
+      />
+
+      <NextRoundModal
+        todo={nextRoundTarget}
+        onClose={() => setNextRoundTarget(null)}
+        onConfirm={async (id, note, afterMinutes) => {
+          const res = await api.nextRoundTodo(id, note, afterMinutes);
+          vibrate([50, 30, 50]);
+          await loadTodos();
+          showToast(`⏭ 已进入第 ${res.todo.round ?? 2} 回合，到点提醒你跟进`);
         }}
       />
 

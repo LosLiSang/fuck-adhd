@@ -391,6 +391,51 @@ func TestAdminEndpoints(t *testing.T) {
 	}
 }
 
+func TestTodoNextRoundFlow(t *testing.T) {
+	_, ts := setupTestServer(t, "")
+
+	cResp := doJSON(t, http.MethodPost, ts.URL+"/api/todos", map[string]any{
+		"title":             "找同事对接报销流程",
+		"remindIntervalMin": 60,
+	})
+	if cResp.StatusCode != 201 {
+		t.Fatalf("create todo failed: %d", cResp.StatusCode)
+	}
+	var cWrap struct {
+		Todo store.Todo `json:"todo"`
+	}
+	_ = json.NewDecoder(cResp.Body).Decode(&cWrap)
+	cResp.Body.Close()
+	if cWrap.Todo.Round != 1 {
+		t.Fatalf("expected initial round=1, got %d", cWrap.Todo.Round)
+	}
+
+	nrResp := doJSON(t, http.MethodPost, ts.URL+"/api/todos/"+strconvInt(cWrap.Todo.ID)+"/next-round", map[string]any{
+		"note":       "已发消息给同事，等回复",
+		"afterHours": 6,
+	})
+	if nrResp.StatusCode != 200 {
+		t.Fatalf("next-round failed: %d", nrResp.StatusCode)
+	}
+	var nrWrap struct {
+		Todo store.Todo `json:"todo"`
+	}
+	_ = json.NewDecoder(nrResp.Body).Decode(&nrWrap)
+	nrResp.Body.Close()
+
+	got := nrWrap.Todo
+	if got.Round != 2 || got.StageNote != "已发消息给同事，等回复" || got.Status != "open" || got.RemindCount != 0 {
+		t.Fatalf("unexpected next-round todo: %+v", got)
+	}
+	if got.NextRemindAt == nil {
+		t.Fatal("expected next_remind_at to be scheduled")
+	}
+	diffMs := *got.NextRemindAt - time.Now().UnixMilli()
+	if diffMs < 5*3600*1000 || diffMs > 7*3600*1000 {
+		t.Fatalf("expected ~6h next_remind_at, got diffMs=%d", diffMs)
+	}
+}
+
 func strconvInt(v int64) string {
 	return json.Number(strings.TrimSpace(
 		func() string {

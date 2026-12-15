@@ -8,6 +8,7 @@ interface MobileFocusViewProps {
   onStartSprint: (todo: Todo) => void;
   onStopSprint: () => void;
   onDone: (id: number) => Promise<void>;
+  onNextRound: (todo: Todo) => void;
   onSnooze: (id: number) => Promise<void>;
   onBomb: (id: number) => Promise<void>;
   onGoTodos: () => void;
@@ -42,6 +43,7 @@ export function MobileFocusView({
   onStartSprint,
   onStopSprint,
   onDone,
+  onNextRound,
   onSnooze,
   onBomb,
   onGoTodos,
@@ -107,6 +109,11 @@ export function MobileFocusView({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        {(current.round ?? 1) > 1 && (
+          <span className="px-2 py-1 text-xs font-bold border-2 border-[var(--color-ink)] bg-[var(--color-electric-cyan)] text-black">
+            第 {current.round} 回合
+          </span>
+        )}
         <span
           className={`px-2 py-1 text-xs font-bold border-2 border-[var(--color-ink)] ${
             cd.urgent
@@ -126,6 +133,12 @@ export function MobileFocusView({
       <h2 className="nb-heading text-2xl leading-snug break-words m-0 py-1">
         {current.title}
       </h2>
+
+      {current.stage_note && (
+        <div className="text-xs font-bold p-2.5 border-l-4 border-[var(--color-ink)] bg-[var(--color-slab)]">
+          ↪ 上回合记录：{current.stage_note}
+        </div>
+      )}
 
       {isSprintingThis ? (
         <div className="border-[3px] border-[var(--color-ink)] bg-[var(--color-acid-lime)] text-black p-4 flex flex-col gap-3">
@@ -165,6 +178,14 @@ export function MobileFocusView({
         className="nb-btn nb-btn-primary w-full py-3.5 text-base"
       >
         ✓ 搞定了
+      </button>
+
+      <button
+        type="button"
+        onClick={() => onNextRound(current)}
+        className="nb-btn w-full py-3 text-xs"
+      >
+        ⏭ 本回合已推进 · 设置几小时后跟进
       </button>
 
       <div className="grid grid-cols-2 gap-2.5">

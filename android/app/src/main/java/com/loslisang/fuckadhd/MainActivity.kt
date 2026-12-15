@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
@@ -150,6 +151,11 @@ private fun FuckAdhdMobileApp(
     var sprintTodoId by remember { mutableStateOf<Long?>(null) }
     var sprintTitle by remember { mutableStateOf("") }
     var sprintRemainSec by remember { mutableIntStateOf(0) }
+
+    var nextRoundTarget by remember { mutableStateOf<TodoItem?>(null) }
+    var nextRoundNote by remember { mutableStateOf("") }
+    var nextRoundAfterMin by remember { mutableIntStateOf(120) }
+    var nextRoundCustom by remember { mutableStateOf("") }
 
     var memoDraft by remember { mutableStateOf(prefs.draftMemo) }
     var memoSearch by remember { mutableStateOf("") }
@@ -492,6 +498,13 @@ private fun FuckAdhdMobileApp(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
+                                        if (t.round > 1) {
+                                            NbBadge(
+                                                text = "R${t.round}",
+                                                bg = NbElectricCyan,
+                                                fg = NbInk,
+                                            )
+                                        }
                                         NbBadge(
                                             text = cd.label,
                                             bg = if (cd.urgent) NbHotPink else NbSlab,
@@ -505,6 +518,15 @@ private fun FuckAdhdMobileApp(
                                             )
                                         }
                                     }
+                                    if (t.stageNote.isNotBlank()) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            "↪ 上回合：${t.stageNote}",
+                                            color = NbInk,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
                                     Spacer(Modifier.height(8.dp))
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -516,6 +538,17 @@ private fun FuckAdhdMobileApp(
                                             bg = NbAcidLime,
                                         )
                                         NbButton(
+                                            text = "⏭ 下回合",
+                                            onClick = {
+                                                vibrate(30L)
+                                                nextRoundTarget = t
+                                                nextRoundNote = ""
+                                                nextRoundAfterMin = 120
+                                                nextRoundCustom = ""
+                                            },
+                                            bg = NbElectricCyan,
+                                        )
+                                        NbButton(
                                             text = "▶ 60s",
                                             onClick = {
                                                 vibrate(60L)
@@ -523,7 +556,7 @@ private fun FuckAdhdMobileApp(
                                                 sprintTitle = t.title
                                                 sprintRemainSec = 60
                                             },
-                                            bg = NbElectricCyan,
+                                            bg = NbPaper,
                                         )
                                         NbButton(
                                             text = "+15m",
@@ -801,5 +834,119 @@ private fun FuckAdhdMobileApp(
                 paddingVertical = 10.dp,
             )
         }
+    }
+
+    nextRoundTarget?.let { target ->
+        val currentRound = if (target.round > 0) target.round else 1
+        val parsedCustom = TimeFormat.parseCustomIntervalMin(nextRoundCustom)
+        val effectiveMin = parsedCustom ?: nextRoundAfterMin
+        val presets = listOf(
+            60 to "1H",
+            120 to "2H",
+            360 to "6H",
+            1440 to "1D",
+            4320 to "3D",
+        )
+        AlertDialog(
+            onDismissRequest = { nextRoundTarget = null },
+            containerColor = NbPaper,
+            shape = RectangleShape,
+            title = {
+                Column {
+                    Text(
+                        "⏭ 第 $currentRound 回合 → 第 ${currentRound + 1} 回合",
+                        color = NbInk,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 16.sp,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        target.title,
+                        color = NbInk,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = nextRoundNote,
+                        onValueChange = { nextRoundNote = it },
+                        placeholder = { Text("本阶段卡点/进展（如：已发消息让同事处理）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = NbInk,
+                            unfocusedBorderColor = NbInk,
+                            focusedContainerColor = NbWhite,
+                            unfocusedContainerColor = NbWhite,
+                        ),
+                    )
+                    Text(
+                        "多久后再提醒你轮询/跟进？",
+                        color = NbInk,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        presets.forEach { (mins, label) ->
+                            val selected = parsedCustom == null && nextRoundAfterMin == mins
+                            NbButton(
+                                text = label,
+                                onClick = {
+                                    nextRoundAfterMin = mins
+                                    nextRoundCustom = ""
+                                },
+                                bg = if (selected) NbElectricCyan else NbWhite,
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = nextRoundCustom,
+                        onValueChange = { nextRoundCustom = it },
+                        placeholder = { Text("自定义时长，如 3h / 90m / 2d") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = NbInk,
+                            unfocusedBorderColor = NbInk,
+                            focusedContainerColor = NbWhite,
+                            unfocusedContainerColor = NbWhite,
+                        ),
+                    )
+                    Text(
+                        "将于 ${TimeFormat.formatIntervalShort(effectiveMin)} 后提醒",
+                        color = NbInk,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                }
+            },
+            confirmButton = {
+                NbButton(
+                    text = "✓ 进入第 ${currentRound + 1} 回合",
+                    onClick = {
+                        val noteToSend = nextRoundNote.trim()
+                        val minsToSend = effectiveMin
+                        nextRoundTarget = null
+                        runAction("已进入第 ${currentRound + 1} 回合（${TimeFormat.formatIntervalShort(minsToSend)} 后提醒）") {
+                            api.nextRoundTodo(target.id, noteToSend, minsToSend)
+                        }
+                    },
+                    bg = NbAcidLime,
+                )
+            },
+            dismissButton = {
+                NbButton(
+                    text = "取消",
+                    onClick = { nextRoundTarget = null },
+                    bg = NbWhite,
+                )
+            },
+        )
     }
 }
