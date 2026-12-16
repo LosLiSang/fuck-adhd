@@ -147,6 +147,7 @@ private fun FuckAdhdMobileApp(
     var todoDraft by remember { mutableStateOf("") }
     var selectedInterval by remember { mutableIntStateOf(15) }
     var customIntervalText by remember { mutableStateOf("") }
+    var selectedBackoff by remember { mutableStateOf(false) }
 
     var sprintTodoId by remember { mutableStateOf<Long?>(null) }
     var sprintTitle by remember { mutableStateOf("") }
@@ -429,15 +430,16 @@ private fun FuckAdhdMobileApp(
                                             val effective = TimeFormat.parseCustomIntervalMin(customIntervalText)
                                                 ?: selectedInterval
                                             todoDraft = ""
-                                            runAction("已钉住") { api.createTodo(clean, effective) }
+                                            runAction("已钉住") { api.createTodo(clean, effective, selectedBackoff) }
                                         },
                                         bg = NbAcidLime,
                                         paddingVertical = 14.dp,
                                     )
                                 }
                                 Spacer(Modifier.height(8.dp))
+                                val backoffTag = if (selectedInterval > 0 && selectedBackoff) " · 退避" else ""
                                 NbButton(
-                                    text = "${if (selectedInterval == 0) "提醒：不提醒" else "提醒：每 ${TimeFormat.formatIntervalShort(selectedInterval)}"} ${if (showIntervalPicker) "▴" else "▾"}",
+                                    text = "${if (selectedInterval == 0) "提醒：不提醒" else "提醒：每 ${TimeFormat.formatIntervalShort(selectedInterval)}$backoffTag"} ${if (showIntervalPicker) "▴" else "▾"}",
                                     onClick = { showIntervalPicker = !showIntervalPicker },
                                     bg = NbSlab,
                                     paddingHorizontal = 10.dp,
@@ -464,6 +466,14 @@ private fun FuckAdhdMobileApp(
                                                 paddingVertical = 5.dp,
                                             )
                                         }
+                                        NbButton(
+                                            text = if (selectedBackoff) "指数退避：开" else "指数退避：关",
+                                            onClick = { selectedBackoff = !selectedBackoff },
+                                            bg = if (selectedBackoff) NbElectricCyan else NbPaper,
+                                            fg = NbInk,
+                                            paddingHorizontal = 8.dp,
+                                            paddingVertical = 5.dp,
+                                        )
                                     }
                                     Spacer(Modifier.height(6.dp))
                                     OutlinedTextField(
@@ -525,6 +535,13 @@ private fun FuckAdhdMobileApp(
                                             bg = if (cd.urgent) NbHotPink else NbSlab,
                                             fg = if (cd.urgent) NbWhite else NbInk,
                                         )
+                                        if (t.backoffEnabled) {
+                                            NbBadge(
+                                                text = "退避",
+                                                bg = NbElectricCyan,
+                                                fg = NbInk,
+                                            )
+                                        }
                                         if (t.remindCount > 0) {
                                             NbBadge(
                                                 text = "🔥×${t.remindCount}",
@@ -618,6 +635,39 @@ private fun FuckAdhdMobileApp(
                                                 },
                                                 bg = NbSlab,
                                                 fg = NbMuted,
+                                            )
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            presets.forEach { (mins, label) ->
+                                                val active = t.remindIntervalMin == mins
+                                                NbButton(
+                                                    text = label,
+                                                    onClick = {
+                                                        runAction("已更新提醒周期") {
+                                                            api.updateTodoSchedule(t.id, remindIntervalMin = mins)
+                                                        }
+                                                    },
+                                                    bg = if (active) NbInk else NbPaper,
+                                                    fg = if (active) NbAcidLime else NbInk,
+                                                    paddingHorizontal = 7.dp,
+                                                    paddingVertical = 4.dp,
+                                                )
+                                            }
+                                            NbButton(
+                                                text = if (t.backoffEnabled) "指数退避：开" else "指数退避：关",
+                                                onClick = {
+                                                    runAction("已切换指数退避") {
+                                                        api.updateTodoSchedule(t.id, backoffEnabled = !t.backoffEnabled)
+                                                    }
+                                                },
+                                                bg = if (t.backoffEnabled) NbElectricCyan else NbPaper,
+                                                fg = NbInk,
+                                                paddingHorizontal = 8.dp,
+                                                paddingVertical = 4.dp,
                                             )
                                         }
                                     }

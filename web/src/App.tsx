@@ -536,11 +536,16 @@ export default function App() {
               setIncludeDone(next);
               await loadTodos(next);
             }}
-            onAdd={async (title, interval) => {
-              await api.createTodo(title, interval);
+            onAdd={async (title, interval, backoffEnabled) => {
+              await api.createTodo(title, interval, backoffEnabled);
               await loadTodos();
               vibrate(40);
               showToast('已挂到眼前的事');
+            }}
+            onUpdateSchedule={async (id, patch) => {
+              await api.updateTodo(id, patch);
+              await loadTodos();
+              showToast('已更新任务提醒节奏');
             }}
             onDone={async (id) => {
               await api.completeTodo(id);

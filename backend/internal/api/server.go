@@ -401,6 +401,8 @@ func (s *Server) handleCreateTodo(w http.ResponseWriter, r *http.Request) {
 		Title             string `json:"title"`
 		RemindIntervalMin *int   `json:"remindIntervalMin"`
 		RemindIntervalAlt *int   `json:"remind_interval_min"`
+		BackoffEnabled    *bool  `json:"backoffEnabled"`
+		BackoffAlt        *bool  `json:"backoff_enabled"`
 		NextRemindAt      *int64 `json:"nextRemindAt"`
 	}
 	if err := readJSON(r, &body); err != nil {
@@ -413,7 +415,13 @@ func (s *Server) handleCreateTodo(w http.ResponseWriter, r *http.Request) {
 	} else if body.RemindIntervalAlt != nil {
 		interval = *body.RemindIntervalAlt
 	}
-	todo, err := s.store.CreateTodo(body.Title, interval, body.NextRemindAt)
+	backoff := false
+	if body.BackoffEnabled != nil {
+		backoff = *body.BackoffEnabled
+	} else if body.BackoffAlt != nil {
+		backoff = *body.BackoffAlt
+	}
+	todo, err := s.store.CreateTodoWithBackoff(body.Title, interval, backoff, body.NextRemindAt)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, store.ErrInvalid) {
@@ -434,13 +442,24 @@ func (s *Server) handleUpdateTodo(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Title             *string `json:"title"`
 		RemindIntervalMin *int    `json:"remindIntervalMin"`
+		RemindIntervalAlt *int    `json:"remind_interval_min"`
+		BackoffEnabled    *bool   `json:"backoffEnabled"`
+		BackoffAlt        *bool   `json:"backoff_enabled"`
 		NextRemindAt      *int64  `json:"nextRemindAt"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
 		return
 	}
-	todo, err := s.store.UpdateTodo(id, body.Title, body.RemindIntervalMin, body.NextRemindAt)
+	intervalPtr := body.RemindIntervalMin
+	if intervalPtr == nil {
+		intervalPtr = body.RemindIntervalAlt
+	}
+	backoffPtr := body.BackoffEnabled
+	if backoffPtr == nil {
+		backoffPtr = body.BackoffAlt
+	}
+	todo, err := s.store.UpdateTodo(id, body.Title, intervalPtr, backoffPtr, body.NextRemindAt)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, store.ErrNotFound) {

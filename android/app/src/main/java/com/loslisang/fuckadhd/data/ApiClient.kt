@@ -66,6 +66,7 @@ class ApiClient(
                         title = t.getString("title"),
                         status = t.optString("status", "open"),
                         remindIntervalMin = t.optInt("remind_interval_min", 0),
+                        backoffEnabled = t.optBoolean("backoff_enabled", false),
                         remindCount = t.optInt("remind_count", 0),
                         round = t.optInt("round", 1).coerceAtLeast(1),
                         stageNote = t.optString("stage_note", ""),
@@ -81,12 +82,21 @@ class ApiClient(
         }
     }
 
-    fun createTodo(title: String, remindIntervalMin: Int) {
+    fun createTodo(title: String, remindIntervalMin: Int, backoffEnabled: Boolean = false) {
         val body = JSONObject().apply {
             put("title", title)
             put("remindIntervalMin", remindIntervalMin)
+            put("backoffEnabled", backoffEnabled)
         }.toString().toRequestBody(jsonMedia)
         execJson(buildReq("/api/todos") { post(body) })
+    }
+
+    fun updateTodoSchedule(id: Long, remindIntervalMin: Int? = null, backoffEnabled: Boolean? = null) {
+        val body = JSONObject().apply {
+            if (remindIntervalMin != null) put("remindIntervalMin", remindIntervalMin)
+            if (backoffEnabled != null) put("backoffEnabled", backoffEnabled)
+        }.toString().toRequestBody(jsonMedia)
+        execJson(buildReq("/api/todos/$id") { patch(body) })
     }
 
     fun completeTodo(id: Long) {

@@ -38,6 +38,8 @@ pub struct Todo {
     pub status: String,
     pub remind_interval_min: i64,
     #[serde(default)]
+    pub backoff_enabled: bool,
+    #[serde(default)]
     pub remind_count: i64,
     #[serde(default = "default_round")]
     pub round: i64,
@@ -79,6 +81,8 @@ struct CreateTodoReq<'a> {
     title: &'a str,
     #[serde(rename = "remindIntervalMin")]
     remind_interval_min: i64,
+    #[serde(rename = "backoffEnabled")]
+    backoff_enabled: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -116,14 +120,40 @@ pub fn fetch_todos(base_url: &str) -> Result<Vec<Todo>, String> {
     Ok(resp.todos)
 }
 
-pub fn create_todo(base_url: &str, title: &str, remind_interval_min: i64) -> Result<(), String> {
+pub fn create_todo(
+    base_url: &str,
+    title: &str,
+    remind_interval_min: i64,
+    backoff_enabled: bool,
+) -> Result<(), String> {
     let url = format!("{base_url}/api/todos");
     ureq::post(&url)
         .send_json(CreateTodoReq {
             title,
             remind_interval_min,
+            backoff_enabled,
         })
         .map_err(|e| format!("POST /api/todos: {e}"))?;
+    Ok(())
+}
+
+pub fn update_todo_schedule(
+    base_url: &str,
+    id: i64,
+    remind_interval_min: Option<i64>,
+    backoff_enabled: Option<bool>,
+) -> Result<(), String> {
+    let url = format!("{base_url}/api/todos/{id}");
+    let mut payload = serde_json::Map::new();
+    if let Some(mins) = remind_interval_min {
+        payload.insert("remindIntervalMin".to_string(), serde_json::json!(mins));
+    }
+    if let Some(bo) = backoff_enabled {
+        payload.insert("backoffEnabled".to_string(), serde_json::json!(bo));
+    }
+    ureq::request("PATCH", &url)
+        .send_json(serde_json::Value::Object(payload))
+        .map_err(|e| format!("PATCH /api/todos/{id}: {e}"))?;
     Ok(())
 }
 

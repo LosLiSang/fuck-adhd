@@ -42,6 +42,7 @@ type Todo struct {
 	Title             string `json:"title"`
 	Status            string `json:"status"`
 	RemindIntervalMin int    `json:"remind_interval_min"`
+	BackoffEnabled    bool   `json:"backoff_enabled"`
 	RemindCount       int    `json:"remind_count"`
 	Round             int    `json:"round"`
 	StageNote         string `json:"stage_note"`
@@ -247,6 +248,7 @@ func Open(dbPath string) (*Store, error) {
 		title TEXT NOT NULL,
 		status TEXT NOT NULL DEFAULT 'open',
 		remind_interval_min INTEGER NOT NULL DEFAULT 0,
+		backoff_enabled INTEGER NOT NULL DEFAULT 0,
 		remind_count INTEGER NOT NULL DEFAULT 0,
 		round INTEGER NOT NULL DEFAULT 1,
 		stage_note TEXT NOT NULL DEFAULT '',
@@ -294,6 +296,7 @@ func Open(dbPath string) (*Store, error) {
 	_, _ = db.Exec(`ALTER TABLE todos ADD COLUMN remind_count INTEGER NOT NULL DEFAULT 0;`)
 	_, _ = db.Exec(`ALTER TABLE todos ADD COLUMN round INTEGER NOT NULL DEFAULT 1;`)
 	_, _ = db.Exec(`ALTER TABLE todos ADD COLUMN stage_note TEXT NOT NULL DEFAULT '';`)
+	_, _ = db.Exec(`ALTER TABLE todos ADD COLUMN backoff_enabled INTEGER NOT NULL DEFAULT 0;`)
 
 	return &Store{db: db, dbPath: dbPath}, nil
 }
@@ -535,13 +538,15 @@ func (s *Store) UpsertSyndication(memoID int64, platform, status, remoteURL, err
 
 func scanTodo(scanner interface{ Scan(dest ...any) error }) (*Todo, error) {
 	var t Todo
+	var backoffInt int
 	var nextRemind, lastReminded, completedAt sql.NullInt64
 	if err := scanner.Scan(
-		&t.ID, &t.Title, &t.Status, &t.RemindIntervalMin, &t.RemindCount,
+		&t.ID, &t.Title, &t.Status, &t.RemindIntervalMin, &backoffInt, &t.RemindCount,
 		&t.Round, &t.StageNote, &nextRemind, &lastReminded, &t.CreatedAt, &completedAt,
 	); err != nil {
 		return nil, err
 	}
+	t.BackoffEnabled = backoffInt != 0
 	if t.Round < 1 {
 		t.Round = 1
 	}
@@ -561,11 +566,11 @@ func scanTodo(scanner interface{ Scan(dest ...any) error }) (*Todo, error) {
 }
 
 func (s *Store) ListTodos(includeDone bool) ([]Todo, error) {
-	query := `SELECT id, title, status, remind_interval_min, COALESCE(remind_count, 0), COALESCE(round, 1), COALESCE(stage_note, ''), next_remind_at, last_reminded_at, created_at, completed_at
+	query := `SELECT id, title, status, remind_interval_min, COALESCE(backoff_enabled, 0), COALESCE(remind_count, 0), COALESCE(round, 1), COALESCE(stage_note, ''), next_remind_at, last_reminded_at, created_at, completed_at
 		FROM todos WHERE status = 'open'
 		ORDER BY CASE WHEN next_remind_at IS NULL THEN 1 ELSE 0 END ASC, next_remind_at ASC, id DESC`
 	if includeDone {
-		query = `SELECT id, title, status, remind_interval_min, COALESCE(remind_count, 0), COALESCE(round, 1), COALESCE(stage_note, ''), next_remind_at, last_reminded_at, created_at, completed_at
+		query = `SELECT id, title, status, remind_interval_min, COALESCE(backoff_enabled, 0), COALESCE(remind_count, 0), COALESCE(round, 1), COALESCE(stage_note, ''), next_remind_at, last_reminded_at, created_at, completed_at
 			FROM todos
 			ORDER BY CASE WHEN status = 'open' THEN 0 ELSE 1 END ASC,
 			         CASE WHEN next_remind_at IS NULL THEN 1 ELSE 0 END ASC,
@@ -592,7 +597,7 @@ func (s *Store) ListTodos(includeDone bool) ([]Todo, error) {
 
 func (s *Store) GetTodo(id int64) (*Todo, error) {
 	row := s.db.QueryRow(
-		`SELECT id, title, status, remind_interval_min, COALESCE(remind_count, 0), COALESCE(round, 1), COALESCE(stage_note, ''), next_remind_at, last_reminded_at, created_at, completed_at
+		`SELECT id, title, status, remind_interval_min, COALESCE(backoff_enabled, 0), COALESCE(remind_count, 0), COALESCE(round, 1), COALESCE(stage_note, ''), next_remind_at, last_reminded_at, created_at, completed_at
 		 FROM todos WHERE id = ?`,
 		id,
 	)
@@ -604,6 +609,10 @@ func (s *Store) GetTodo(id int64) (*Todo, error) {
 }
 
 func (s *Store) CreateTodo(title string, remindIntervalMin int, nextRemindAt *int64) (*Todo, error) {
+	return s.CreateTodoWithBackoff(title, remindIntervalMin, false, nextRemindAt)
+}
+
+func (s *Store) CreateTodoWithBackoff(title string, remindIntervalMin int, backoffEnabled bool, nextRemindAt *int64) (*Todo, error) {
 	cleanTitle := strings.TrimSpace(title)
 	if cleanTitle == "" {
 		return nil, fmt.Errorf("%w: todo title is required", ErrInvalid)
@@ -618,11 +627,15 @@ func (s *Store) CreateTodo(title string, remindIntervalMin int, nextRemindAt *in
 	} else if remindIntervalMin > 0 {
 		nextVal = now + int64(remindIntervalMin)*60000
 	}
+	backoffInt := 0
+	if backoffEnabled {
+		backoffInt = 1
+	}
 
 	res, err := s.db.Exec(
-		`INSERT INTO todos (title, status, remind_interval_min, next_remind_at, last_reminded_at, created_at, completed_at)
-		 VALUES (?, 'open', ?, ?, NULL, ?, NULL)`,
-		cleanTitle, remindIntervalMin, nextVal, now,
+		`INSERT INTO todos (title, status, remind_interval_min, backoff_enabled, next_remind_at, last_reminded_at, created_at, completed_at)
+		 VALUES (?, 'open', ?, ?, ?, NULL, ?, NULL)`,
+		cleanTitle, remindIntervalMin, backoffInt, nextVal, now,
 	)
 	if err != nil {
 		return nil, err
@@ -634,7 +647,7 @@ func (s *Store) CreateTodo(title string, remindIntervalMin int, nextRemindAt *in
 	return s.GetTodo(id)
 }
 
-func (s *Store) UpdateTodo(id int64, title *string, remindIntervalMin *int, nextRemindAt *int64) (*Todo, error) {
+func (s *Store) UpdateTodo(id int64, title *string, remindIntervalMin *int, backoffEnabled *bool, nextRemindAt *int64) (*Todo, error) {
 	existing, err := s.GetTodo(id)
 	if err != nil {
 		return nil, err
@@ -655,11 +668,22 @@ func (s *Store) UpdateTodo(id int64, title *string, remindIntervalMin *int, next
 			newInterval = *remindIntervalMin
 		}
 	}
+	newBackoff := existing.BackoffEnabled
+	if backoffEnabled != nil {
+		newBackoff = *backoffEnabled
+	}
+	backoffInt := 0
+	if newBackoff {
+		backoffInt = 1
+	}
+
 	newNext := existing.NextRemindAt
+	newCount := existing.RemindCount
 	if nextRemindAt != nil {
 		v := *nextRemindAt
 		newNext = &v
 	} else if remindIntervalMin != nil {
+		newCount = 0
 		if newInterval > 0 && existing.Status == "open" {
 			v := nowMs() + int64(newInterval)*60000
 			newNext = &v
@@ -673,8 +697,8 @@ func (s *Store) UpdateTodo(id int64, title *string, remindIntervalMin *int, next
 		nextArg = *newNext
 	}
 	if _, err := s.db.Exec(
-		`UPDATE todos SET title = ?, remind_interval_min = ?, next_remind_at = ? WHERE id = ?`,
-		newTitle, newInterval, nextArg, id,
+		`UPDATE todos SET title = ?, remind_interval_min = ?, backoff_enabled = ?, remind_count = ?, next_remind_at = ? WHERE id = ?`,
+		newTitle, newInterval, backoffInt, newCount, nextArg, id,
 	); err != nil {
 		return nil, err
 	}
@@ -792,7 +816,7 @@ func (s *Store) ClaimDueTodosWithOptions(now int64, accelerateOnIgnore bool) ([]
 	}()
 
 	rows, err := s.db.Query(
-		`SELECT id, title, status, remind_interval_min, COALESCE(remind_count, 0), COALESCE(round, 1), COALESCE(stage_note, ''), next_remind_at, last_reminded_at, created_at, completed_at
+		`SELECT id, title, status, remind_interval_min, COALESCE(backoff_enabled, 0), COALESCE(remind_count, 0), COALESCE(round, 1), COALESCE(stage_note, ''), next_remind_at, last_reminded_at, created_at, completed_at
 		 FROM todos
 		 WHERE status = 'open' AND next_remind_at IS NOT NULL AND next_remind_at <= ?
 		 ORDER BY next_remind_at ASC, id ASC`,
@@ -823,7 +847,22 @@ func (s *Store) ClaimDueTodosWithOptions(now int64, accelerateOnIgnore bool) ([]
 		var nextArg any
 		if due[i].RemindIntervalMin > 0 {
 			effectiveInterval := due[i].RemindIntervalMin
-			if accelerateOnIgnore && newCount >= 3 && effectiveInterval > 5 {
+			if due[i].BackoffEnabled {
+				shift := newCount
+				if shift > 10 {
+					shift = 10
+				}
+				maxInterval := 7 * 1440
+				if effectiveInterval > maxInterval {
+					maxInterval = effectiveInterval
+				}
+				scaled := int64(effectiveInterval) << shift
+				if scaled <= 0 || scaled > int64(maxInterval) {
+					effectiveInterval = maxInterval
+				} else {
+					effectiveInterval = int(scaled)
+				}
+			} else if accelerateOnIgnore && newCount >= 3 && effectiveInterval > 5 {
 				effectiveInterval = effectiveInterval / 2
 				if effectiveInterval < 5 {
 					effectiveInterval = 5

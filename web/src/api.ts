@@ -43,10 +43,19 @@ export const api = {
   listTodos: (includeDone: boolean) =>
     request<{ todos: Todo[] }>(`/api/todos${includeDone ? '?includeDone=1' : ''}`),
 
-  createTodo: (title: string, remindIntervalMin: number) =>
+  createTodo: (title: string, remindIntervalMin: number, backoffEnabled = false) =>
     request<{ todo: Todo }>('/api/todos', {
       method: 'POST',
-      body: JSON.stringify({ title, remindIntervalMin }),
+      body: JSON.stringify({ title, remindIntervalMin, backoffEnabled }),
+    }),
+
+  updateTodo: (
+    id: number,
+    patch: { title?: string; remindIntervalMin?: number; backoffEnabled?: boolean }
+  ) =>
+    request<{ todo: Todo }>(`/api/todos/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
     }),
 
   completeTodo: (id: number) =>

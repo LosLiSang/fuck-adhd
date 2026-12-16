@@ -436,6 +436,78 @@ func TestTodoNextRoundFlow(t *testing.T) {
 	}
 }
 
+func TestTodoBackoffAndPerTaskIntervalFlow(t *testing.T) {
+	srv, ts := setupTestServer(t, "")
+
+	cfgRes := doJSON(t, http.MethodPut, ts.URL+"/api/settings/channels", map[string]any{
+		"channels": map[string]any{
+			"escalation": map[string]any{
+				"enabled":            true,
+				"accelerateOnIgnore": true,
+			},
+		},
+	})
+	if cfgRes.StatusCode != 200 {
+		t.Fatalf("save escalation failed: %d", cfgRes.StatusCode)
+	}
+	cfgRes.Body.Close()
+
+	cResp := doJSON(t, http.MethodPost, ts.URL+"/api/todos", map[string]any{
+		"title":             "有空再整理桌面文件",
+		"remindIntervalMin": 15,
+		"backoffEnabled":    true,
+	})
+	if cResp.StatusCode != 201 {
+		t.Fatalf("create todo failed: %d", cResp.StatusCode)
+	}
+	var cWrap struct {
+		Todo store.Todo `json:"todo"`
+	}
+	_ = json.NewDecoder(cResp.Body).Decode(&cWrap)
+	cResp.Body.Close()
+
+	if !cWrap.Todo.BackoffEnabled || cWrap.Todo.RemindIntervalMin != 15 || cWrap.Todo.NextRemindAt == nil {
+		t.Fatalf("unexpected initial backoff todo: %+v", cWrap.Todo)
+	}
+
+	expectedMins := []int64{30, 60, 120}
+	now := *cWrap.Todo.NextRemindAt
+	for i, wantMin := range expectedMins {
+		due, err := srv.Scheduler().Tick(context.Background(), now)
+		if err != nil {
+			t.Fatalf("scheduler tick %d failed: %v", i+1, err)
+		}
+		if len(due) != 1 || due[0].Todo.ID != cWrap.Todo.ID {
+			t.Fatalf("expected todo dispatched on tick %d, got %+v", i+1, due)
+		}
+		if due[0].Todo.NextRemindAt == nil {
+			t.Fatalf("expected next_remind_at on tick %d", i+1)
+		}
+		gotDiffMin := (*due[0].Todo.NextRemindAt - now) / 60000
+		if gotDiffMin != wantMin {
+			t.Fatalf("tick %d: expected backoff %dm, got %dm", i+1, wantMin, gotDiffMin)
+		}
+		now = *due[0].Todo.NextRemindAt
+	}
+
+	pResp := doJSON(t, http.MethodPatch, ts.URL+"/api/todos/"+strconvInt(cWrap.Todo.ID), map[string]any{
+		"remindIntervalMin": 60,
+		"backoffEnabled":    false,
+	})
+	if pResp.StatusCode != 200 {
+		t.Fatalf("patch todo failed: %d", pResp.StatusCode)
+	}
+	var pWrap struct {
+		Todo store.Todo `json:"todo"`
+	}
+	_ = json.NewDecoder(pResp.Body).Decode(&pWrap)
+	pResp.Body.Close()
+
+	if pWrap.Todo.RemindIntervalMin != 60 || pWrap.Todo.BackoffEnabled || pWrap.Todo.RemindCount != 0 {
+		t.Fatalf("unexpected patched todo: %+v", pWrap.Todo)
+	}
+}
+
 func strconvInt(v int64) string {
 	return json.Number(strings.TrimSpace(
 		func() string {

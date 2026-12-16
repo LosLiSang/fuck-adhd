@@ -22,6 +22,7 @@ data class TodoItem(
     val title: String,
     val status: String,
     val remindIntervalMin: Int,
+    val backoffEnabled: Boolean = false,
     val remindCount: Int,
     val round: Int = 1,
     val stageNote: String = "",

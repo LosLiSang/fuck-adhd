@@ -42,6 +42,7 @@ class AppPrefs(context: Context) {
                     put("title", t.title)
                     put("status", t.status)
                     put("remind_interval_min", t.remindIntervalMin)
+                    put("backoff_enabled", t.backoffEnabled)
                     put("remind_count", t.remindCount)
                     put("round", t.round)
                     put("stage_note", t.stageNote)
@@ -66,6 +67,7 @@ class AppPrefs(context: Context) {
                             title = o.getString("title"),
                             status = o.optString("status", "open"),
                             remindIntervalMin = o.optInt("remind_interval_min", 0),
+                            backoffEnabled = o.optBoolean("backoff_enabled", false),
                             remindCount = o.optInt("remind_count", 0),
                             round = o.optInt("round", 1).coerceAtLeast(1),
                             stageNote = o.optString("stage_note", ""),

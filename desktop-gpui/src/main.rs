@@ -452,6 +452,7 @@ struct FocusNoteApp {
     floating_hud: bool,
     mini_hud: bool,
     selected_interval: i64,
+    selected_backoff: bool,
     sprint: Option<(i64, String, i64)>,
     next_round_target: Option<(i64, String, i64)>,
     next_round_after_min: i64,
@@ -541,6 +542,7 @@ impl FocusNoteApp {
             floating_hud: false,
             mini_hud: false,
             selected_interval: 15,
+            selected_backoff: false,
             sprint: None,
             next_round_target: None,
             next_round_after_min: 120,
@@ -813,9 +815,10 @@ impl FocusNoteApp {
             self.selected_interval = parsed;
         }
         let interval = self.selected_interval;
+        let backoff = self.selected_backoff;
         self.todo_input.update(cx, |s, cx| s.set_value("", window, cx));
         self.run_action(cx, "已钉住 TODO", move |base| {
-            api::create_todo(&base, &text, interval)
+            api::create_todo(&base, &text, interval, backoff)
         });
     }
 
@@ -1699,8 +1702,16 @@ impl FocusNoteApp {
                                                 "{} {}",
                                                 if self.selected_interval <= 0 {
                                                     "提醒：不提醒".to_string()
+                                                } else if self.selected_backoff {
+                                                    format!(
+                                                        "提醒：每 {} · 退避",
+                                                        format_interval_short(self.selected_interval)
+                                                    )
                                                 } else {
-                                                    format!("提醒：每 {}", format_interval_short(self.selected_interval))
+                                                    format!(
+                                                        "提醒：每 {}",
+                                                        format_interval_short(self.selected_interval)
+                                                    )
                                                 },
                                                 if self.show_interval_picker { "▴" } else { "▾" }
                                             ),
@@ -1770,6 +1781,21 @@ impl FocusNoteApp {
                                                 .border_1()
                                                 .border_color(p.border)
                                                 .child(Input::new(&self.custom_interval_input).appearance(false)),
+                                        )
+                                        .child(
+                                            flat_btn(
+                                                "btn-toggle-backoff",
+                                                if self.selected_backoff { "指数退避：开" } else { "指数退避：关" },
+                                                if self.selected_backoff { p.electric_cyan } else { p.surface },
+                                                if self.selected_backoff { rgb(0x161614).into() } else { p.ink },
+                                                p.acid_lime,
+                                                p.border,
+                                            )
+                                            .font_weight(FontWeight::BOLD)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.selected_backoff = !this.selected_backoff;
+                                                cx.notify();
+                                            })),
                                         ),
                                 )
                             })
@@ -1868,6 +1894,21 @@ impl FocusNoteApp {
                                                                     .border_color(p.border)
                                                                     .child(cd_text),
                                                             )
+                                                            .when(t.backoff_enabled, |d| {
+                                                                d.child(
+                                                                    div()
+                                                                        .font_family(MONO_FONT)
+                                                                        .bg(p.electric_cyan)
+                                                                        .text_color(rgb(0x161614))
+                                                                        .border_1()
+                                                                        .border_color(p.border)
+                                                                        .px_1p5()
+                                                                        .py_0p5()
+                                                                        .text_xs()
+                                                                        .font_weight(FontWeight::BOLD)
+                                                                        .child("退避"),
+                                                                )
+                                                            })
                                                             .when(t.remind_count > 0, |d| {
                                                                 d.child(
                                                                     div()
@@ -1944,79 +1985,144 @@ impl FocusNoteApp {
                                                     ),
                                             )
                                             .when(is_expanded, |d| {
+                                                let cur_interval = t.remind_interval_min;
+                                                let cur_backoff = t.backoff_enabled;
                                                 d.child(
                                                     div()
-                                                        .h_flex()
-                                                        .flex_wrap()
-                                                        .gap_1()
+                                                        .v_flex()
+                                                        .gap_1p5()
                                                         .pt_1p5()
                                                         .border_t_1()
                                                         .border_color(p.border)
                                                         .child(
-                                                            flat_btn(
-                                                                ("todo-60s", id as u64),
-                                                                "先干 60 秒",
-                                                                p.electric_cyan,
-                                                                rgb(0x161614).into(),
-                                                                p.acid_lime,
-                                                                p.border,
-                                                            )
-                                                            .font_weight(FontWeight::BOLD)
-                                                            .on_click(cx.listener({
-                                                                let sprint_title = t.title.clone();
-                                                                move |this, _, _, cx| {
-                                                                    this.expanded_todo_id = None;
-                                                                    this.start_sprint(id, sprint_title.clone(), cx);
-                                                                }
-                                                            })),
+                                                            div()
+                                                                .h_flex()
+                                                                .flex_wrap()
+                                                                .gap_1()
+                                                                .child(
+                                                                    flat_btn(
+                                                                        ("todo-60s", id as u64),
+                                                                        "先干 60 秒",
+                                                                        p.electric_cyan,
+                                                                        rgb(0x161614).into(),
+                                                                        p.acid_lime,
+                                                                        p.border,
+                                                                    )
+                                                                    .font_weight(FontWeight::BOLD)
+                                                                    .on_click(cx.listener({
+                                                                        let sprint_title = t.title.clone();
+                                                                        move |this, _, _, cx| {
+                                                                            this.expanded_todo_id = None;
+                                                                            this.start_sprint(id, sprint_title.clone(), cx);
+                                                                        }
+                                                                    })),
+                                                                )
+                                                                .child(
+                                                                    flat_btn(
+                                                                        ("todo-snz", id as u64),
+                                                                        "延后 15m",
+                                                                        p.surface,
+                                                                        p.ink,
+                                                                        p.hover_bg,
+                                                                        p.border,
+                                                                    )
+                                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                                        this.expanded_todo_id = None;
+                                                                        this.run_action(cx, "已延后 15M", move |base| {
+                                                                            api::snooze_todo(&base, id, 15)
+                                                                        });
+                                                                    })),
+                                                                )
+                                                                .child(
+                                                                    flat_btn(
+                                                                        ("todo-poke", id as u64),
+                                                                        "立即轰炸",
+                                                                        p.surface,
+                                                                        p.ink,
+                                                                        p.tangerine,
+                                                                        p.border,
+                                                                    )
+                                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                                        this.expanded_todo_id = None;
+                                                                        this.run_action(cx, "🔥 已触发 Lv.3 立即轰炸", move |base| {
+                                                                            api::bomb_todo(&base, id)
+                                                                        });
+                                                                    })),
+                                                                )
+                                                                .child(
+                                                                    flat_btn(
+                                                                        ("todo-del", id as u64),
+                                                                        "删除",
+                                                                        p.surface,
+                                                                        p.muted,
+                                                                        p.hot_pink,
+                                                                        p.border,
+                                                                    )
+                                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                                        this.expanded_todo_id = None;
+                                                                        this.run_action(cx, "已删除", move |base| {
+                                                                            api::delete_todo(&base, id)
+                                                                        });
+                                                                    })),
+                                                                ),
                                                         )
                                                         .child(
-                                                            flat_btn(
-                                                                ("todo-snz", id as u64),
-                                                                "延后 15m",
-                                                                p.surface,
-                                                                p.ink,
-                                                                p.hover_bg,
-                                                                p.border,
-                                                            )
-                                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                                this.expanded_todo_id = None;
-                                                                this.run_action(cx, "已延后 15M", move |base| {
-                                                                    api::snooze_todo(&base, id, 15)
-                                                                });
-                                                            })),
-                                                        )
-                                                        .child(
-                                                            flat_btn(
-                                                                ("todo-poke", id as u64),
-                                                                "立即轰炸",
-                                                                p.surface,
-                                                                p.ink,
-                                                                p.tangerine,
-                                                                p.border,
-                                                            )
-                                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                                this.expanded_todo_id = None;
-                                                                this.run_action(cx, "🔥 已触发 Lv.3 立即轰炸", move |base| {
-                                                                    api::bomb_todo(&base, id)
-                                                                });
-                                                            })),
-                                                        )
-                                                        .child(
-                                                            flat_btn(
-                                                                ("todo-del", id as u64),
-                                                                "删除",
-                                                                p.surface,
-                                                                p.muted,
-                                                                p.hot_pink,
-                                                                p.border,
-                                                            )
-                                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                                this.expanded_todo_id = None;
-                                                                this.run_action(cx, "已删除", move |base| {
-                                                                    api::delete_todo(&base, id)
-                                                                });
-                                                            })),
+                                                            div()
+                                                                .h_flex()
+                                                                .flex_wrap()
+                                                                .items_center()
+                                                                .gap_1()
+                                                                .child(
+                                                                    div()
+                                                                        .text_xs()
+                                                                        .text_color(p.muted)
+                                                                        .child("调周期:"),
+                                                                )
+                                                                .children(
+                                                                    [
+                                                                        (15, "15M"),
+                                                                        (60, "1H"),
+                                                                        (360, "6H"),
+                                                                        (1440, "1D"),
+                                                                        (4320, "3D"),
+                                                                        (0, "不提醒"),
+                                                                    ]
+                                                                    .into_iter()
+                                                                    .map(|(mins, label)| {
+                                                                        let active = cur_interval == mins;
+                                                                        flat_btn(
+                                                                            ("todo-iv", (id as u64) * 10000 + (mins as u64)),
+                                                                            label,
+                                                                            if active { p.ink } else { p.surface },
+                                                                            if active { p.acid_lime } else { p.ink },
+                                                                            p.hover_bg,
+                                                                            p.border,
+                                                                        )
+                                                                        .font_family(MONO_FONT)
+                                                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                                                            this.run_action(cx, "已更新提醒周期", move |base| {
+                                                                                api::update_todo_schedule(&base, id, Some(mins), None)
+                                                                            });
+                                                                        }))
+                                                                    }),
+                                                                )
+                                                                .child(
+                                                                    flat_btn(
+                                                                        ("todo-bo", id as u64),
+                                                                        if cur_backoff { "指数退避：开" } else { "指数退避：关" },
+                                                                        if cur_backoff { p.electric_cyan } else { p.surface },
+                                                                        if cur_backoff { rgb(0x161614).into() } else { p.ink },
+                                                                        p.acid_lime,
+                                                                        p.border,
+                                                                    )
+                                                                    .font_weight(FontWeight::BOLD)
+                                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                                        let next_bo = !cur_backoff;
+                                                                        this.run_action(cx, "已切换指数退避", move |base| {
+                                                                            api::update_todo_schedule(&base, id, None, Some(next_bo))
+                                                                        });
+                                                                    })),
+                                                                ),
                                                         ),
                                                 )
                                             })

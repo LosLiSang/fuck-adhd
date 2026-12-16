@@ -97,11 +97,15 @@ func (s *Scheduler) Tick(ctx context.Context, nowMs int64) ([]DispatchedItem, er
 		todo := due[i]
 		title, body := formatEscalatedCopy(todo)
 		idCopy := todo.ID
+		dispatchCount := todo.RemindCount
+		if todo.BackoffEnabled {
+			dispatchCount = 1
+		}
 		results := notify.Dispatch(ctx, notify.Params{
 			Title:          title,
 			Body:           body,
 			TodoID:         &idCopy,
-			RemindCount:    todo.RemindCount,
+			RemindCount:    dispatchCount,
 			ChannelsConfig: cfg,
 			Hub:            s.hub,
 			Store:          s.store,
@@ -135,6 +139,14 @@ func formatEscalatedCopy(todo store.Todo) (string, string) {
 	notePrefix := ""
 	if cleanNote := strings.TrimSpace(todo.StageNote); cleanNote != "" {
 		notePrefix = "上回合：" + cleanNote + " · "
+	}
+	if todo.BackoffEnabled {
+		baseText := "常规提醒"
+		if todo.RemindIntervalMin > 0 {
+			baseText = formatIntervalCN(todo.RemindIntervalMin)
+		}
+		return "提醒：" + roundTag + todo.Title,
+			fmt.Sprintf("%s指数退避第 %d 次（基础 %s，越往后越不打扰）", notePrefix, todo.RemindCount, baseText)
 	}
 	switch {
 	case todo.RemindCount >= 3:

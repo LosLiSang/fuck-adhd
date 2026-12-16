@@ -6,7 +6,11 @@ interface TodoPanelProps {
   nowMs: number;
   includeDone: boolean;
   onToggleDone: () => void;
-  onAdd: (title: string, intervalMin: number) => Promise<void>;
+  onAdd: (title: string, intervalMin: number, backoffEnabled: boolean) => Promise<void>;
+  onUpdateSchedule: (
+    id: number,
+    patch: { remindIntervalMin?: number; backoffEnabled?: boolean }
+  ) => Promise<void>;
   onDone: (id: number) => Promise<void>;
   onReopen: (id: number) => Promise<void>;
   onSnooze: (id: number) => Promise<void>;
@@ -65,6 +69,7 @@ export function TodoPanel({
   includeDone,
   onToggleDone,
   onAdd,
+  onUpdateSchedule,
   onDone,
   onReopen,
   onSnooze,
@@ -78,6 +83,7 @@ export function TodoPanel({
   const [customVal, setCustomVal] = useState('');
   const [customUnit, setCustomUnit] = useState<'m' | 'h' | 'd'>('h');
   const [showIntervalPicker, setShowIntervalPicker] = useState(false);
+  const [backoffEnabled, setBackoffEnabled] = useState(false);
   const [expandedTodoId, setExpandedTodoId] = useState<number | null>(null);
 
   const updateCustom = (rawVal: string, unit: 'm' | 'h' | 'd') => {
@@ -96,7 +102,7 @@ export function TodoPanel({
     e.preventDefault();
     const clean = title.trim();
     if (!clean) return;
-    await onAdd(clean, intervalMin);
+    await onAdd(clean, intervalMin, backoffEnabled);
     setTitle('');
   };
 
@@ -145,7 +151,10 @@ export function TodoPanel({
             onClick={() => setShowIntervalPicker((v) => !v)}
             className="nb-btn px-2.5 py-1 text-xs"
           >
-            {intervalMin <= 0 ? '提醒：不提醒' : `提醒：每 ${formatIntervalLabel(intervalMin)}`} {showIntervalPicker ? '▴' : '▾'}
+            {intervalMin <= 0
+              ? '提醒：不提醒'
+              : `提醒：每 ${formatIntervalLabel(intervalMin)}${backoffEnabled ? ' · 退避' : ''}`}{' '}
+            {showIntervalPicker ? '▴' : '▾'}
           </button>
           <span className="text-[11px] font-bold opacity-70">敲回车直接钉住</span>
         </div>
@@ -194,6 +203,17 @@ export function TodoPanel({
                 <option value="d">天</option>
               </select>
             </div>
+            <button
+              type="button"
+              aria-pressed={backoffEnabled}
+              title="不重要的任务可开启：每次提醒后间隔翻倍（最高 7 天），且不升级轰炸"
+              onClick={() => setBackoffEnabled((v) => !v)}
+              className={`nb-btn px-2 py-1 text-xs ${
+                backoffEnabled ? '!bg-[var(--color-electric-cyan)] !text-black' : ''
+              }`}
+            >
+              指数退避：{backoffEnabled ? '开' : '关'}
+            </button>
           </div>
         )}
       </form>
@@ -236,7 +256,7 @@ export function TodoPanel({
                   </div>
                 )}
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span
                       className={`inline-block text-xs font-bold tracking-wider px-1.5 py-0.5 border-2 border-[var(--color-ink)] ${
                         cd.urgent
@@ -246,6 +266,14 @@ export function TodoPanel({
                     >
                       {cd.text}
                     </span>
+                    {!isDone && t.backoff_enabled && (
+                      <span
+                        title="指数退避已开启：每次提醒后间隔翻倍（最高 7 天），不升级轰炸"
+                        className="inline-block text-[11px] font-bold px-1.5 py-0.5 border-2 border-[var(--color-ink)] bg-[var(--color-electric-cyan)] text-black"
+                      >
+                        退避
+                      </span>
+                    )}
                     {!isDone && (t.remind_count ?? 0) > 0 && (
                       <span className="inline-block text-[11px] font-bold px-1.5 py-0.5 border-2 border-[var(--color-ink)] bg-[var(--color-hot-pink)] text-white">
                         🔥×{t.remind_count}
@@ -303,47 +331,79 @@ export function TodoPanel({
                   </div>
                 </div>
                 {!isDone && expandedTodoId === t.id && (
-                  <div className="flex flex-wrap gap-1.5 pt-2 border-t-2 border-dashed border-[var(--color-ink)]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setExpandedTodoId(null);
-                        onStartSprint(t);
-                      }}
-                      className="nb-btn !bg-[var(--color-electric-cyan)] !text-black px-2 py-1 text-[11px]"
-                    >
-                      先干 60 秒
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setExpandedTodoId(null);
-                        onSnooze(t.id);
-                      }}
-                      className="nb-btn px-2 py-1 text-[11px]"
-                    >
-                      延后 15 分钟
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setExpandedTodoId(null);
-                        onPoke(t.id);
-                      }}
-                      className="nb-btn px-2 py-1 text-[11px] hover:!bg-[var(--color-tangerine)]"
-                    >
-                      立即轰炸
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setExpandedTodoId(null);
-                        onDelete(t.id);
-                      }}
-                      className="nb-btn px-2 py-1 text-[11px] hover:!bg-[var(--color-hot-pink)] hover:!text-white"
-                    >
-                      删除
-                    </button>
+                  <div className="flex flex-col gap-2 pt-2 border-t-2 border-dashed border-[var(--color-ink)]">
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpandedTodoId(null);
+                          onStartSprint(t);
+                        }}
+                        className="nb-btn !bg-[var(--color-electric-cyan)] !text-black px-2 py-1 text-[11px]"
+                      >
+                        先干 60 秒
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpandedTodoId(null);
+                          onSnooze(t.id);
+                        }}
+                        className="nb-btn px-2 py-1 text-[11px]"
+                      >
+                        延后 15 分钟
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpandedTodoId(null);
+                          onPoke(t.id);
+                        }}
+                        className="nb-btn px-2 py-1 text-[11px] hover:!bg-[var(--color-tangerine)]"
+                      >
+                        立即轰炸
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpandedTodoId(null);
+                          onDelete(t.id);
+                        }}
+                        className="nb-btn px-2 py-1 text-[11px] hover:!bg-[var(--color-hot-pink)] hover:!text-white"
+                      >
+                        删除
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-[var(--color-ink)]/20">
+                      <span className="text-[11px] font-bold opacity-70 mr-0.5">调周期:</span>
+                      {INTERVAL_OPTIONS.map((opt) => {
+                        const active = t.remind_interval_min === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => onUpdateSchedule(t.id, { remindIntervalMin: opt.value })}
+                            className={`nb-btn px-1.5 py-0.5 text-[11px] ${
+                              active ? '!bg-[var(--color-ink)] !text-[var(--color-acid-lime)]' : ''
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        aria-pressed={Boolean(t.backoff_enabled)}
+                        title="不重要的任务可开启：每次提醒后间隔翻倍（最高 7 天），且不升级轰炸"
+                        onClick={() => onUpdateSchedule(t.id, { backoffEnabled: !t.backoff_enabled })}
+                        className={`nb-btn px-2 py-0.5 text-[11px] ${
+                          t.backoff_enabled ? '!bg-[var(--color-electric-cyan)] !text-black' : ''
+                        }`}
+                      >
+                        指数退避：{t.backoff_enabled ? '开' : '关'}
+                      </button>
+                    </div>
                   </div>
                 )}
               </li>
