@@ -450,6 +450,7 @@ struct FocusNoteApp {
     dark_mode: bool,
     pinned_top: bool,
     floating_hud: bool,
+    mini_hud: bool,
     selected_interval: i64,
     sprint: Option<(i64, String, i64)>,
     next_round_target: Option<(i64, String, i64)>,
@@ -538,6 +539,7 @@ impl FocusNoteApp {
             dark_mode: false,
             pinned_top: false,
             floating_hud: false,
+            mini_hud: false,
             selected_interval: 15,
             sprint: None,
             next_round_target: None,
@@ -830,6 +832,7 @@ impl FocusNoteApp {
 
     fn toggle_floating_hud(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.floating_hud = !self.floating_hud;
+        self.mini_hud = false;
         if self.floating_hud {
             let applied = win_topmost::set_floating_widget_mode(true);
             self.pinned_top = applied || win_topmost::set_active_window_topmost(true);
@@ -840,6 +843,31 @@ impl FocusNoteApp {
             self.pinned_top = false;
             window.resize(size(px(480.), px(760.)));
             self.status_msg = "已展开完整视图".to_string();
+        }
+        cx.notify();
+    }
+
+    fn toggle_mini_hud(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.floating_hud {
+            let applied = win_topmost::set_floating_widget_mode(true);
+            self.pinned_top = applied || win_topmost::set_active_window_topmost(true);
+            self.floating_hud = true;
+            self.mini_hud = true;
+            self.expanded_todo_id = None;
+            self.next_round_target = None;
+            window.resize(size(px(368.), px(102.)));
+            self.status_msg = "Mini 极简条已开启".to_string();
+        } else {
+            self.mini_hud = !self.mini_hud;
+            if self.mini_hud {
+                self.expanded_todo_id = None;
+                self.next_round_target = None;
+                window.resize(size(px(368.), px(102.)));
+                self.status_msg = "Mini 极简条已开启".to_string();
+            } else {
+                window.resize(size(px(368.), px(268.)));
+                self.status_msg = "已切回悬浮 TODO 列表".to_string();
+            }
         }
         cx.notify();
     }
@@ -884,6 +912,20 @@ impl FocusNoteApp {
                     .h_flex()
                     .items_center()
                     .gap_1()
+                    .child(
+                        flat_btn(
+                            "btn-mini",
+                            if self.floating_hud && self.mini_hud { "列表" } else { "Mini" },
+                            if self.floating_hud && self.mini_hud { p.acid_lime } else { p.surface },
+                            if self.floating_hud && self.mini_hud { rgb(0x161614).into() } else { p.ink },
+                            p.electric_cyan,
+                            p.border,
+                        )
+                        .font_weight(FontWeight::BOLD)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.toggle_mini_hud(window, cx);
+                        })),
+                    )
                     .child(
                         flat_btn(
                             "btn-hud",
@@ -1146,98 +1188,16 @@ impl FocusNoteApp {
             .min_h_0()
             .p_2p5()
             .gap_2()
-            .when(self.show_top_menu, |this| {
-                let any_armed = self.dingtalk_armed || self.email_armed;
-                let bomb_label = if self.dingtalk_armed && self.email_armed {
-                    "🔥 钉+邮已开（点去配置）"
-                } else if self.dingtalk_armed {
-                    "🔥 钉钉已开（点去配置）"
-                } else if self.email_armed {
-                    "🔥 邮箱已开（点去配置）"
-                } else {
-                    "🔥 配钉钉/邮箱轰炸 ↗"
-                };
-                this.child(
-                    div()
-                        .h_flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_1p5()
-                        .bg(p.surface)
-                        .border_2()
-                        .border_color(p.border)
-                        .px_2p5()
-                        .py_1p5()
-                        .child(
-                            flat_btn(
-                                "btn-bomb-cfg",
-                                bomb_label,
-                                if any_armed { p.acid_lime } else { p.tangerine },
-                                rgb(0x161614).into(),
-                                p.electric_cyan,
-                                p.border,
-                            )
-                            .font_weight(FontWeight::BOLD)
-                            .on_click(cx.listener(|this, _, _, _| {
-                                open_admin_page(&this.base_url);
-                            })),
-                        )
-                        .child(
-                            div()
-                                .h_flex()
-                                .gap_1p5()
-                                .child(
-                                    flat_btn(
-                                        "btn-pin",
-                                        if self.pinned_top { "置顶：开" } else { "置顶：关" },
-                                        if self.pinned_top { p.acid_lime } else { p.slab },
-                                        if self.pinned_top { rgb(0x161614).into() } else { p.ink },
-                                        p.hover_bg,
-                                        p.border,
-                                    )
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let target = !this.pinned_top;
-                                        if win_topmost::set_active_window_topmost(target) {
-                                            this.pinned_top = target;
-                                            this.status_msg = if target {
-                                                "窗口已置顶".to_string()
-                                            } else {
-                                                "已取消置顶".to_string()
-                                            };
-                                        } else {
-                                            this.status_msg = "置顶失败".to_string();
-                                        }
-                                        cx.notify();
-                                    })),
-                                )
-                                .child(
-                                    flat_btn(
-                                        "btn-theme",
-                                        if self.dark_mode { "主题：暗黑" } else { "主题：白纸" },
-                                        p.slab,
-                                        p.ink,
-                                        p.hover_bg,
-                                        p.border,
-                                    )
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.dark_mode = !this.dark_mode;
-                                        apply_theme(this.dark_mode, window, cx);
-                                        cx.notify();
-                                    })),
-                                ),
-                        ),
-                )
-            })
-            .when_some(self.render_sprint_bar(p, now, cx), |this, bar| this.child(bar))
-            .when_some(self.render_next_round_panel(p, cx), |this, nr| this.child(nr))
-            .child(
-                div()
-                    .v_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .gap_1p5()
-                    .overflow_y_scrollbar()
+            .when(!self.mini_hud, |this| {
+                this.when_some(self.render_sprint_bar(p, now, cx), |this, bar| this.child(bar))
+                    .when_some(self.render_next_round_panel(p, cx), |this, nr| this.child(nr))
+                    .child(
+                        div()
+                            .v_flex()
+                            .flex_1()
+                            .min_h_0()
+                            .gap_1p5()
+                            .overflow_y_scrollbar()
                     .when(self.todos.is_empty(), |d| {
                         d.child(
                             div()
@@ -1447,7 +1407,8 @@ impl FocusNoteApp {
                                 )
                             })
                     })),
-            )
+                    )
+            })
             .child(
                 div()
                     .h_flex()
