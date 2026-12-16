@@ -408,6 +408,15 @@
           <div class="field"><label>Access Secret</label><input type="password" id="x-accessSecret" placeholder="User Access Token Secret" /></div>
           <div class="field"><label>代理地址 Proxy URL (可选)</label><input type="text" id="x-proxyUrl" placeholder="http://127.0.0.1:7890" /></div>
           <details class="advanced">
+            <summary>30 秒获取 X (Twitter) OAuth 1.0a 四件套指引</summary>
+            <ol class="hint" style="margin:6px 0 0 18px;padding:0;">
+              <li>打开 developer.x.com → Projects & Apps → 选中或新建 App。</li>
+              <li>在 User authentication settings 中将权限设为 <strong>Read and write</strong>，Type 选 Web App / Native App。</li>
+              <li>进入 Keys and tokens：复制 Consumer Keys（API Key & Secret）和 Authentication Tokens（Access Token & Secret，带 Read and Write 权限）。</li>
+              <li>国内服务器建议填写本地代理 Proxy URL（支持原生多图直传，最多 4 张）。</li>
+            </ol>
+          </details>
+          <details class="advanced">
             <summary>高级：自定义 Bridge Webhook 覆盖（留空则走原生直连）</summary>
             <div class="field" style="margin-top:8px"><label>Bridge URL</label><input type="url" id="x-bridgeUrl" placeholder="https://your-bridge/publish" /></div>
             <div class="field"><label>Bridge Bearer Token</label><input type="password" id="x-token" /></div>
@@ -440,9 +449,18 @@
             <label>完整 Cookie（推荐直接粘贴浏览器 Cookie）</label>
             <textarea id="bili-cookie" placeholder="SESSDATA=...; bili_jct=...; DedeUserID=..."></textarea>
             <div class="hint">自动提取其中的 SESSDATA 与 bili_jct；也可下方单独填写覆盖</div>
+            <div style="margin-top:6px"><span class="badge" id="detect-bilibili">等待粘贴 Cookie</span></div>
           </div>
           <div class="field"><label>SESSDATA (可选覆盖)</label><input type="password" id="bili-sessdata" placeholder="留空则从上方 Cookie 提取" /></div>
           <div class="field"><label>bili_jct / CSRF (可选覆盖)</label><input type="password" id="bili-biliJct" placeholder="留空则从上方 Cookie 提取" /></div>
+          <details class="advanced">
+            <summary>30 秒复制 B 站 Cookie 指引</summary>
+            <ol class="hint" style="margin:6px 0 0 18px;padding:0;">
+              <li>浏览器登录 <strong>t.bilibili.com</strong>，按 <code>F12</code> 打开开发者工具切到 Network（网络）。</li>
+              <li>刷新页面，点第一条接口请求，在 Request Headers 里整行复制 <code>Cookie:</code> 后面内容粘贴到上方即可（支持原生长文 + 最多 9 张配图直传）。</li>
+              <li>或切到 Application → Cookies → https://www.bilibili.com，分别复制 <code>SESSDATA</code> 和 <code>bili_jct</code>。</li>
+            </ol>
+          </details>
           <details class="advanced">
             <summary>高级：自定义 Bridge Webhook 覆盖（留空则走原生直连）</summary>
             <div class="field" style="margin-top:8px"><label>Bridge URL</label><input type="url" id="bili-bridgeUrl" placeholder="https://your-bridge/publish" /></div>
@@ -476,9 +494,18 @@
             <label>完整 Cookie（推荐直接粘贴浏览器 Cookie）</label>
             <textarea id="ne-cookie" placeholder="MUSIC_U=...; __csrf=...;"></textarea>
             <div class="hint">自动提取 MUSIC_U 与 __csrf，本地 AES+RSA WEAPI 加密签名</div>
+            <div style="margin-top:6px"><span class="badge" id="detect-netease">等待粘贴 Cookie</span></div>
           </div>
           <div class="field"><label>MUSIC_U (可选覆盖)</label><input type="password" id="ne-musicU" placeholder="留空则从上方 Cookie 提取" /></div>
           <div class="field"><label>__csrf (可选覆盖)</label><input type="password" id="ne-csrf" placeholder="留空则从上方 Cookie 提取" /></div>
+          <details class="advanced">
+            <summary>30 秒复制网易云音乐 Cookie 指引</summary>
+            <ol class="hint" style="margin:6px 0 0 18px;padding:0;">
+              <li>浏览器登录 <strong>music.163.com</strong>，按 <code>F12</code> 打开开发者工具 → Network（网络）。</li>
+              <li>随便点开一首歌或刷新页面，复制任意 <code>music.163.com</code> 请求头里的 <code>Cookie</code> 整段粘贴到上方（或者在 Application → Cookies 中复制 <code>MUSIC_U</code> 与 <code>__csrf</code>）。</li>
+              <li>保存后点「验证登录」确认昵称；发送纯文本动态直连生效，带图需配 Bridge 转发。</li>
+            </ol>
+          </details>
           <details class="advanced">
             <summary>高级：自定义 Bridge Webhook 覆盖（留空则走原生直连）</summary>
             <div class="field" style="margin-top:8px"><label>Bridge URL</label><input type="url" id="ne-bridgeUrl" placeholder="https://your-bridge/publish" /></div>
@@ -856,6 +883,68 @@
       document.getElementById('ne-bridgeUrl').value = n.bridgeUrl || '';
       document.getElementById('ne-token').value = n.token || '';
       setBadge('badge-netease', n.enabled, n.dryRun, !!n.bridgeUrl);
+      updateCookieDetectors();
+    }
+
+    function parseCookieObj(raw) {
+      const out = {};
+      String(raw || '').split(';').forEach(part => {
+        const idx = part.indexOf('=');
+        if (idx > 0) {
+          const k = part.slice(0, idx).trim();
+          const v = part.slice(idx + 1).trim();
+          if (k && v) out[k] = v;
+        }
+      });
+      return out;
+    }
+
+    function updateCookieDetectors() {
+      const bRaw = document.getElementById('bili-cookie').value.trim();
+      const bSess = document.getElementById('bili-sessdata').value.trim();
+      const bJct = document.getElementById('bili-biliJct').value.trim();
+      const bMap = parseCookieObj(bRaw);
+      const bEl = document.getElementById('detect-bilibili');
+      if (bRaw === '[REDACTED]' || bSess === '[REDACTED]' || bJct === '[REDACTED]') {
+        bEl.className = 'badge badge-info';
+        bEl.textContent = '已保存凭证（脱敏显示）';
+      } else {
+        const hasSess = !!(bSess || bMap.SESSDATA);
+        const hasJct = !!(bJct || bMap.bili_jct);
+        if (hasSess && hasJct) {
+          bEl.className = 'badge badge-ok';
+          bEl.textContent = '✓ 已检测到 SESSDATA + bili_jct';
+        } else if (hasSess || hasJct) {
+          bEl.className = 'badge badge-warn';
+          bEl.textContent = `缺少: ${hasSess ? 'bili_jct' : 'SESSDATA'}`;
+        } else {
+          bEl.className = 'badge';
+          bEl.textContent = '未检测到 SESSDATA / bili_jct';
+        }
+      }
+
+      const nRaw = document.getElementById('ne-cookie').value.trim();
+      const nU = document.getElementById('ne-musicU').value.trim();
+      const nCsrf = document.getElementById('ne-csrf').value.trim();
+      const nMap = parseCookieObj(nRaw);
+      const nEl = document.getElementById('detect-netease');
+      if (nRaw === '[REDACTED]' || nU === '[REDACTED]' || nCsrf === '[REDACTED]') {
+        nEl.className = 'badge badge-info';
+        nEl.textContent = '已保存凭证（脱敏显示）';
+      } else {
+        const hasU = !!(nU || nMap.MUSIC_U);
+        const hasCsrf = !!(nCsrf || nMap.__csrf);
+        if (hasU && hasCsrf) {
+          nEl.className = 'badge badge-ok';
+          nEl.textContent = '✓ 已检测到 MUSIC_U + __csrf';
+        } else if (hasU || hasCsrf) {
+          nEl.className = 'badge badge-warn';
+          nEl.textContent = `缺少: ${hasU ? '__csrf' : 'MUSIC_U'}`;
+        } else {
+          nEl.className = 'badge';
+          nEl.textContent = '未检测到 MUSIC_U / __csrf';
+        }
+      }
     }
 
     function readSyndicationForm() {
@@ -1212,6 +1301,11 @@
         console.error(err);
       }
     }
+
+    ['bili-cookie', 'bili-sessdata', 'bili-biliJct', 'ne-cookie', 'ne-musicU', 'ne-csrf'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('input', updateCookieDetectors);
+    });
 
     loadAll();
   </script>

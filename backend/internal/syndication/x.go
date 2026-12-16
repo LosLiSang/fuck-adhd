@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"sort"
@@ -22,6 +23,7 @@ import (
 )
 
 var xAPIBase = "https://api.twitter.com"
+var xUploadBase = "https://upload.twitter.com"
 
 func hasXCredentials(cfg store.XSyndicationConfig) bool {
 	return strings.TrimSpace(cfg.APIKey) != "" &&
@@ -172,7 +174,65 @@ func VerifyX(ctx context.Context, cfg store.XSyndicationConfig) (string, error) 
 	return fmt.Sprintf("@%s (%s, id=%s)", parsed.Data.Username, parsed.Data.Name, parsed.Data.ID), nil
 }
 
+func uploadXMedia(ctx context.Context, client *http.Client, cfg store.XSyndicationConfig, m LocalMedia) (string, error) {
+	endpoint := strings.TrimRight(xUploadBase, "/") + "/1.1/media/upload.json"
+
+	var bodyBuf bytes.Buffer
+	mw := multipart.NewWriter(&bodyBuf)
+	fw, err := mw.CreateFormFile("media", m.Filename)
+	if err != nil {
+		return "", err
+	}
+	if _, err := fw.Write(m.Data); err != nil {
+		return "", err
+	}
+	if err := mw.Close(); err != nil {
+		return "", err
+	}
+
+	authHeader, err := signOAuth1Header(http.MethodPost, endpoint, cfg)
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &bodyBuf)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", authHeader)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("x media upload HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+
+	var parsed struct {
+		MediaIDString string `json:"media_id_string"`
+		MediaID       int64  `json:"media_id"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return "", fmt.Errorf("decode x media upload response: %w", err)
+	}
+	if parsed.MediaIDString != "" {
+		return parsed.MediaIDString, nil
+	}
+	if parsed.MediaID > 0 {
+		return strconv.FormatInt(parsed.MediaID, 10), nil
+	}
+	return "", fmt.Errorf("x media upload missing media_id: %s", strings.TrimSpace(string(raw)))
+}
+
 func PublishX(ctx context.Context, cfg store.XSyndicationConfig, content string) (string, error) {
+	return PublishXWithMedia(ctx, cfg, content, nil)
+}
+
+func PublishXWithMedia(ctx context.Context, cfg store.XSyndicationConfig, content string, media []LocalMedia) (string, error) {
 	if !hasXCredentials(cfg) {
 		return "", fmt.Errorf("missing X OAuth 1.0a credentials")
 	}
@@ -180,10 +240,29 @@ func PublishX(ctx context.Context, cfg store.XSyndicationConfig, content string)
 	if err != nil {
 		return "", err
 	}
+
+	var mediaIDs []string
+	for i, m := range media {
+		if i >= 4 {
+			break
+		}
+		mid, err := uploadXMedia(ctx, client, cfg, m)
+		if err != nil {
+			return "", err
+		}
+		mediaIDs = append(mediaIDs, mid)
+	}
+
 	endpoint := strings.TrimRight(xAPIBase, "/") + "/2/tweets"
-	payload, _ := json.Marshal(map[string]string{
+	payloadObj := map[string]any{
 		"text": strings.TrimSpace(content),
-	})
+	}
+	if len(mediaIDs) > 0 {
+		payloadObj["media"] = map[string]any{
+			"media_ids": mediaIDs,
+		}
+	}
+	payload, _ := json.Marshal(payloadObj)
 	authHeader, err := signOAuth1Header(http.MethodPost, endpoint, cfg)
 	if err != nil {
 		return "", err

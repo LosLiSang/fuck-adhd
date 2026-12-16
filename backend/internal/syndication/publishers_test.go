@@ -204,3 +204,94 @@ func TestNeteaseWeapiAndPublish(t *testing.T) {
 		t.Fatalf("unexpected NetEase URL: %s", remoteURL)
 	}
 }
+
+func TestXAndBilibiliPublishWithMedia(t *testing.T) {
+	pngSample := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
+	}
+	media := []LocalMedia{{
+		Filename:    "shot.png",
+		ContentType: "image/png",
+		Data:        pngSample,
+		Width:       1,
+		Height:      1,
+	}}
+
+	var seenXMediaIDs, seenBiliScene string
+	xSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/1.1/media/upload.json":
+			if err := r.ParseMultipartForm(1 << 20); err != nil {
+				t.Fatalf("x media multipart error: %v", err)
+			}
+			if _, _, err := r.FormFile("media"); err != nil {
+				t.Fatalf("x media form file missing: %v", err)
+			}
+			_, _ = w.Write([]byte(`{"media_id_string":"777001"}`))
+		case "/2/tweets":
+			raw, _ := io.ReadAll(r.Body)
+			seenXMediaIDs = string(raw)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"data":{"id":"1999999"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer xSrv.Close()
+
+	origXAPI, origXUp := xAPIBase, xUploadBase
+	xAPIBase, xUploadBase = xSrv.URL, xSrv.URL
+	defer func() {
+		xAPIBase = origXAPI
+		xUploadBase = origXUp
+	}()
+
+	xURL, err := PublishXWithMedia(context.Background(), store.XSyndicationConfig{
+		Enabled: true, APIKey: "ck", APISecret: "cs", AccessToken: "at", AccessSecret: "as",
+	}, "图文测试", media)
+	if err != nil {
+		t.Fatalf("PublishXWithMedia error: %v", err)
+	}
+	if xURL != "https://x.com/i/web/status/1999999" || !strings.Contains(seenXMediaIDs, `"777001"`) {
+		t.Fatalf("unexpected X media publish: url=%s body=%s", xURL, seenXMediaIDs)
+	}
+
+	biliSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/x/dynamic/feed/draw/upload_bfs":
+			if err := r.ParseMultipartForm(1 << 20); err != nil {
+				t.Fatalf("bili upload multipart error: %v", err)
+			}
+			if _, _, err := r.FormFile("file_up"); err != nil {
+				t.Fatalf("bili file_up missing: %v", err)
+			}
+			_, _ = w.Write([]byte(`{"code":0,"message":"0","data":{"image_url":"https://i0.hdslb.com/bfs/new_dyn/demo.png","image_width":1,"image_height":1,"img_size":0.1}}`))
+		case "/x/dynamic/feed/create/dyn":
+			raw, _ := io.ReadAll(r.Body)
+			seenBiliScene = string(raw)
+			_, _ = w.Write([]byte(`{"code":0,"message":"0","data":{"dyn_id_str":"555666777"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer biliSrv.Close()
+
+	origBili := biliAPIBase
+	biliAPIBase = biliSrv.URL
+	defer func() { biliAPIBase = origBili }()
+
+	biliURL, err := PublishBilibiliWithMedia(context.Background(), store.BilibiliSyndicationConfig{
+		Enabled: true, Cookie: "SESSDATA=s; bili_jct=j",
+	}, "B站图动态", media)
+	if err != nil {
+		t.Fatalf("PublishBilibiliWithMedia error: %v", err)
+	}
+	if biliURL != "https://t.bilibili.com/555666777" ||
+		!strings.Contains(seenBiliScene, `"scene":2`) ||
+		!strings.Contains(seenBiliScene, `https://i0.hdslb.com/bfs/new_dyn/demo.png`) {
+		t.Fatalf("unexpected Bilibili media publish: url=%s body=%s", biliURL, seenBiliScene)
+	}
+}

@@ -1,7 +1,9 @@
 package api
 
 import (
+	"crypto/rand"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -73,6 +76,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PATCH /api/memos/{id}", s.withAuth(s.handleUpdateMemo))
 	s.mux.HandleFunc("DELETE /api/memos/{id}", s.withAuth(s.handleDeleteMemo))
 	s.mux.HandleFunc("POST /api/memos/{id}/syndicate", s.withAuth(s.handleSyndicateMemo))
+	s.mux.HandleFunc("POST /api/uploads", s.withAuth(s.handleUploadImage))
+	s.mux.HandleFunc("GET /api/uploads/{filename}", s.handleGetUpload)
 
 	s.mux.HandleFunc("GET /api/todos", s.withAuth(s.handleListTodos))
 	s.mux.HandleFunc("POST /api/todos", s.withAuth(s.handleCreateTodo))
@@ -384,6 +389,113 @@ func (s *Server) handleSyndicateMemo(w http.ResponseWriter, r *http.Request) {
 		"syndications": results,
 		"memo":         updated,
 	})
+}
+
+func (s *Server) uploadsDir() string {
+	return filepath.Join(filepath.Dir(s.store.DBPath()), "uploads")
+}
+
+func isSafeUploadFilename(name string) bool {
+	if name == "" || len(name) > 128 || strings.Contains(name, "..") {
+		return false
+	}
+	if filepath.Base(name) != name {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		ok := (c >= 'a' && c <= 'z') ||
+			(c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) handleUploadImage(w http.ResponseWriter, r *http.Request) {
+	const maxUploadBytes = 10 << 20
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes+4096)
+	if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "图片体积不能超过 10MB"})
+		return
+	}
+	f, _, err := r.FormFile("file")
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "缺少 file 字段"})
+		return
+	}
+	defer f.Close()
+
+	data, err := io.ReadAll(io.LimitReader(f, maxUploadBytes+1))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "读取图片失败"})
+		return
+	}
+	if len(data) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "图片内容为空"})
+		return
+	}
+	if len(data) > maxUploadBytes {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "图片体积不能超过 10MB"})
+		return
+	}
+
+	mimeType := http.DetectContentType(data)
+	var ext string
+	switch mimeType {
+	case "image/png":
+		ext = ".png"
+	case "image/jpeg":
+		ext = ".jpg"
+	case "image/webp":
+		ext = ".webp"
+	case "image/gif":
+		ext = ".gif"
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "仅支持 PNG / JPG / WEBP / GIF 图片"})
+		return
+	}
+
+	rnd := make([]byte, 4)
+	_, _ = rand.Read(rnd)
+	filename := fmt.Sprintf("%d-%s%s", time.Now().UnixMilli(), hex.EncodeToString(rnd), ext)
+
+	dir := s.uploadsDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	target := filepath.Join(dir, filename)
+	if err := os.WriteFile(target, data, 0o644); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"url":         "/api/uploads/" + filename,
+		"filename":    filename,
+		"contentType": mimeType,
+		"size":        len(data),
+	})
+}
+
+func (s *Server) handleGetUpload(w http.ResponseWriter, r *http.Request) {
+	filename := r.PathValue("filename")
+	if !isSafeUploadFilename(filename) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid upload filename"})
+		return
+	}
+	target := filepath.Join(s.uploadsDir(), filename)
+	info, err := os.Stat(target)
+	if err != nil || info.IsDir() {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Upload not found"})
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	http.ServeFile(w, r, target)
 }
 
 func (s *Server) handleListTodos(w http.ResponseWriter, r *http.Request) {

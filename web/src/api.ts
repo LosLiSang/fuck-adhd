@@ -111,4 +111,23 @@ export const api = {
         body: JSON.stringify({ platforms }),
       }
     ),
+
+  uploadImage: async (
+    file: File
+  ): Promise<{ url: string; filename: string; contentType: string; size: number }> => {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch('/api/uploads', {
+      method: 'POST',
+      body: fd,
+    });
+    if (res.status === 401) {
+      throw new UnauthorizedError();
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error((data as { error?: string }).error || `图片上传失败 (${res.status})`);
+    }
+    return data as { url: string; filename: string; contentType: string; size: number };
+  },
 };

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -505,6 +506,110 @@ func TestTodoBackoffAndPerTaskIntervalFlow(t *testing.T) {
 
 	if pWrap.Todo.RemindIntervalMin != 60 || pWrap.Todo.BackoffEnabled || pWrap.Todo.RemindCount != 0 {
 		t.Fatalf("unexpected patched todo: %+v", pWrap.Todo)
+	}
+}
+
+func TestImageUploadAndMemoPOSSEMedia(t *testing.T) {
+	_, ts := setupTestServer(t, "")
+
+	pngBytes := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
+	}
+
+	var bodyBuf bytes.Buffer
+	mw := multipart.NewWriter(&bodyBuf)
+	fw, err := mw.CreateFormFile("file", "clip.png")
+	if err != nil {
+		t.Fatalf("create form file: %v", err)
+	}
+	_, _ = fw.Write(pngBytes)
+	_ = mw.Close()
+
+	upReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/uploads", &bodyBuf)
+	upReq.Header.Set("Content-Type", mw.FormDataContentType())
+	upRes, err := http.DefaultClient.Do(upReq)
+	if err != nil {
+		t.Fatalf("upload request failed: %v", err)
+	}
+	defer upRes.Body.Close()
+	if upRes.StatusCode != 201 {
+		raw, _ := io.ReadAll(upRes.Body)
+		t.Fatalf("expected 201 upload, got %d: %s", upRes.StatusCode, string(raw))
+	}
+	var upOut struct {
+		URL         string `json:"url"`
+		Filename    string `json:"filename"`
+		ContentType string `json:"contentType"`
+		Size        int    `json:"size"`
+	}
+	_ = json.NewDecoder(upRes.Body).Decode(&upOut)
+	if !strings.HasPrefix(upOut.URL, "/api/uploads/") || upOut.ContentType != "image/png" || upOut.Size != len(pngBytes) {
+		t.Fatalf("unexpected upload response: %+v", upOut)
+	}
+
+	getRes, err := http.Get(ts.URL + upOut.URL)
+	if err != nil {
+		t.Fatalf("fetch upload failed: %v", err)
+	}
+	fetched, _ := io.ReadAll(getRes.Body)
+	getRes.Body.Close()
+	if getRes.StatusCode != 200 || !bytes.Equal(fetched, pngBytes) {
+		t.Fatalf("unexpected fetched upload status=%d len=%d", getRes.StatusCode, len(fetched))
+	}
+
+	badRes, err := http.Get(ts.URL + "/api/uploads/bad..name.png")
+	if err != nil {
+		t.Fatalf("bad upload request failed: %v", err)
+	}
+	badRes.Body.Close()
+	if badRes.StatusCode != 400 {
+		t.Fatalf("expected 400 for invalid filename, got %d", badRes.StatusCode)
+	}
+
+	var bridgePayload string
+	bridge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		bridgePayload = string(raw)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok":  true,
+			"url": "https://x.com/user/status/9001",
+		})
+	}))
+	defer bridge.Close()
+
+	cfgRes := doJSON(t, http.MethodPut, ts.URL+"/api/settings/syndication", map[string]any{
+		"syndication": map[string]any{
+			"x": map[string]any{"enabled": true, "bridgeUrl": bridge.URL, "dryRun": false},
+		},
+	})
+	cfgRes.Body.Close()
+
+	memoRes := doJSON(t, http.MethodPost, ts.URL+"/api/memos", map[string]string{
+		"content": "随手贴一张图\n\n![图片](" + upOut.URL + ")\n\n#测试",
+	})
+	if memoRes.StatusCode != 201 {
+		t.Fatalf("create memo failed: %d", memoRes.StatusCode)
+	}
+	var mWrap struct {
+		Memo store.Memo `json:"memo"`
+	}
+	_ = json.NewDecoder(memoRes.Body).Decode(&mWrap)
+	memoRes.Body.Close()
+
+	synRes := doJSON(t, http.MethodPost, ts.URL+"/api/memos/"+strconvInt(mWrap.Memo.ID)+"/syndicate", map[string]any{
+		"platforms": []string{"x"},
+	})
+	synRes.Body.Close()
+	if synRes.StatusCode != 200 {
+		t.Fatalf("syndicate memo failed: %d", synRes.StatusCode)
+	}
+	if !strings.Contains(bridgePayload, `"images"`) ||
+		strings.Contains(bridgePayload, upOut.URL) ||
+		!strings.Contains(bridgePayload, "随手贴一张图") {
+		t.Fatalf("unexpected bridge media payload: %s", bridgePayload)
 	}
 }
 

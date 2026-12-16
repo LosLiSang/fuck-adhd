@@ -3,11 +3,13 @@ package syndication
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -81,7 +83,7 @@ func TestPublishPlatform(ctx context.Context, cfg store.SyndicationConfig, platf
 	if !ValidPlatforms[p] {
 		return "failed", "", fmt.Sprintf("unsupported platform: %s", platform)
 	}
-	return dispatchContent(ctx, cfg, p, time.Now().UnixMilli(), text)
+	return dispatchContentWithMedia(ctx, cfg, p, time.Now().UnixMilli(), text, nil)
 }
 
 func SyndicateMemo(ctx context.Context, st *store.Store, memo *store.Memo, platforms []string) ([]store.Syndication, error) {
@@ -89,6 +91,9 @@ func SyndicateMemo(ctx context.Context, st *store.Store, memo *store.Memo, platf
 	if err != nil {
 		return nil, err
 	}
+
+	uploadsDir := filepath.Join(filepath.Dir(st.DBPath()), "uploads")
+	cleanText, media := extractMemoMedia(memo.Content, uploadsDir)
 
 	seen := make(map[string]bool)
 	results := make([]store.Syndication, 0, len(platforms))
@@ -100,7 +105,7 @@ func SyndicateMemo(ctx context.Context, st *store.Store, memo *store.Memo, platf
 		}
 		seen[p] = true
 
-		status, remoteURL, errMsg := dispatchContent(ctx, cfg, p, memo.ID, memo.Content)
+		status, remoteURL, errMsg := dispatchContentWithMedia(ctx, cfg, p, memo.ID, cleanText, media)
 		syn, err := st.UpsertSyndication(memo.ID, p, status, remoteURL, errMsg)
 		if err != nil {
 			return nil, err
@@ -110,17 +115,21 @@ func SyndicateMemo(ctx context.Context, st *store.Store, memo *store.Memo, platf
 	return results, nil
 }
 
-func dispatchContent(ctx context.Context, cfg store.SyndicationConfig, p string, memoID int64, content string) (string, string, string) {
+func dispatchContentWithMedia(ctx context.Context, cfg store.SyndicationConfig, p string, memoID int64, content string, media []LocalMedia) (string, string, string) {
 	meta := getPlatformMeta(cfg, p)
 	bridgeURL := strings.TrimSpace(meta.BridgeURL)
 
 	if bridgeURL != "" {
-		return callBridge(ctx, bridgeURL, meta.Token, p, memoID, content)
+		return callBridge(ctx, bridgeURL, meta.Token, p, memoID, content, media)
 	}
 
 	if meta.DryRun {
 		mockURL := fmt.Sprintf("https://example.invalid/%s/mock/%d", p, memoID)
-		log.Printf("[fuck-adhd][POSSE][DryRun] platform=%s memo=%d content=%q", p, memoID, content)
+		if len(media) > 0 {
+			log.Printf("[fuck-adhd][POSSE][DryRun] platform=%s memo=%d images=%d content=%q", p, memoID, len(media), content)
+		} else {
+			log.Printf("[fuck-adhd][POSSE][DryRun] platform=%s memo=%d content=%q", p, memoID, content)
+		}
 		return "mock_published", mockURL, ""
 	}
 
@@ -137,12 +146,12 @@ func dispatchContent(ctx context.Context, cfg store.SyndicationConfig, p string,
 		if !hasXCredentials(cfg.X) {
 			return "not_configured", "", "缺少 X OAuth 1.0a 凭据 (apiKey/apiSecret/accessToken/accessSecret)"
 		}
-		remoteURL, err = PublishX(ctx, cfg.X, content)
+		remoteURL, err = PublishXWithMedia(ctx, cfg.X, content, media)
 	case "bilibili":
 		if !hasBilibiliCredentials(cfg.Bilibili) {
 			return "not_configured", "", "缺少 Bilibili Cookie (SESSDATA / bili_jct)"
 		}
-		remoteURL, err = PublishBilibili(ctx, cfg.Bilibili, content)
+		remoteURL, err = PublishBilibiliWithMedia(ctx, cfg.Bilibili, content, media)
 	case "netease":
 		if !hasNeteaseCredentials(cfg.Netease) {
 			return "not_configured", "", "缺少网易云音乐 Cookie (MUSIC_U / __csrf)"
@@ -160,13 +169,25 @@ func dispatchContent(ctx context.Context, cfg store.SyndicationConfig, p string,
 	return "published", remoteURL, ""
 }
 
-func callBridge(ctx context.Context, bridgeURL, token, platform string, memoID int64, content string) (string, string, string) {
-	payload, _ := json.Marshal(map[string]any{
+func callBridge(ctx context.Context, bridgeURL, token, platform string, memoID int64, content string, media []LocalMedia) (string, string, string) {
+	bodyObj := map[string]any{
 		"platform":  platform,
 		"memoId":    memoID,
 		"content":   content,
 		"createdAt": time.Now().UnixMilli(),
-	})
+	}
+	if len(media) > 0 {
+		imgs := make([]map[string]any, 0, len(media))
+		for _, m := range media {
+			imgs = append(imgs, map[string]any{
+				"filename":    m.Filename,
+				"contentType": m.ContentType,
+				"base64":      base64.StdEncoding.EncodeToString(m.Data),
+			})
+		}
+		bodyObj["images"] = imgs
+	}
+	payload, _ := json.Marshal(bodyObj)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, bridgeURL, bytes.NewReader(payload))
 	if err != nil {
 		return "failed", "", err.Error()
