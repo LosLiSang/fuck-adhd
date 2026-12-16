@@ -120,6 +120,7 @@ export function MemoPanel({
   const [draft, setDraft] = useState(() => localStorage.getItem('fn_memo_draft') || '');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editText, setEditText] = useState('');
+  const [expandedMemoId, setExpandedMemoId] = useState<number | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -231,10 +232,25 @@ export function MemoPanel({
                 <span className="bg-[var(--color-ink)] text-[var(--color-on-ink)] px-2 py-0.5 text-[11px] font-bold tracking-wider">
                   {formatTimestamp(m.created_at)}
                 </span>
-                <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  aria-expanded={expandedMemoId === m.id}
+                  onClick={() => setExpandedMemoId((prev) => (prev === m.id ? null : m.id))}
+                  className={`nb-btn px-2 py-1 text-[11px] ${
+                    expandedMemoId === m.id ? 'nb-btn-ink' : ''
+                  }`}
+                >
+                  ⋯
+                </button>
+              </div>
+              {expandedMemoId === m.id && (
+                <div className="flex flex-wrap gap-1.5 mb-2.5 pb-2 border-b-2 border-dashed border-[var(--color-ink)]">
                   <button
                     type="button"
-                    onClick={() => onOpenSyndicate(m)}
+                    onClick={() => {
+                      setExpandedMemoId(null);
+                      onOpenSyndicate(m);
+                    }}
                     className="nb-btn px-2 py-1 text-[11px] !bg-[var(--color-acid-lime)] !text-black hover:!bg-[var(--color-electric-cyan)]"
                   >
                     分发 ↗
@@ -242,6 +258,7 @@ export function MemoPanel({
                   <button
                     type="button"
                     onClick={() => {
+                      setExpandedMemoId(null);
                       setEditingId(m.id);
                       setEditText(m.content);
                     }}
@@ -251,13 +268,16 @@ export function MemoPanel({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onDelete(m.id)}
+                    onClick={() => {
+                      setExpandedMemoId(null);
+                      onDelete(m.id);
+                    }}
                     className="nb-btn px-2 py-1 text-[11px] hover:!bg-[var(--color-hot-pink)] hover:!text-white"
                   >
-                    删
+                    删除
                   </button>
                 </div>
-              </div>
+              )}
 
               {editingId === m.id ? (
                 <div className="flex flex-col gap-2">

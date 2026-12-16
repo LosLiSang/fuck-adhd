@@ -160,6 +160,10 @@ private fun FuckAdhdMobileApp(
     var memoDraft by remember { mutableStateOf(prefs.draftMemo) }
     var memoSearch by remember { mutableStateOf("") }
 
+    var showIntervalPicker by remember { mutableStateOf(false) }
+    var expandedTodoId by remember { mutableStateOf<Long?>(null) }
+    var expandedMemoId by remember { mutableStateOf<Long?>(null) }
+
     fun vibrate(ms: Long = 50L) {
         val vib = context.getSystemService(Vibrator::class.java) ?: return
         vib.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
@@ -432,40 +436,51 @@ private fun FuckAdhdMobileApp(
                                     )
                                 }
                                 Spacer(Modifier.height(8.dp))
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    presets.forEach { (mins, label) ->
-                                        val active = customIntervalText.isBlank() && selectedInterval == mins
-                                        NbButton(
-                                            text = label,
-                                            onClick = {
-                                                selectedInterval = mins
-                                                customIntervalText = ""
-                                            },
-                                            bg = if (active) NbInk else NbSlab,
-                                            fg = if (active) NbAcidLime else NbInk,
-                                            paddingHorizontal = 8.dp,
-                                            paddingVertical = 5.dp,
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                OutlinedTextField(
-                                    value = customIntervalText,
-                                    onValueChange = {
-                                        customIntervalText = it
-                                        TimeFormat.parseCustomIntervalMin(it)?.let { parsed ->
-                                            selectedInterval = parsed
-                                        }
-                                    },
-                                    placeholder = { Text("自定义: 如 45m / 2h / 2天") },
-                                    singleLine = true,
-                                    shape = RectangleShape,
-                                    colors = fieldColors,
-                                    modifier = Modifier.fillMaxWidth(),
+                                NbButton(
+                                    text = "${if (selectedInterval == 0) "提醒：不提醒" else "提醒：每 ${TimeFormat.formatIntervalShort(selectedInterval)}"} ${if (showIntervalPicker) "▴" else "▾"}",
+                                    onClick = { showIntervalPicker = !showIntervalPicker },
+                                    bg = NbSlab,
+                                    paddingHorizontal = 10.dp,
+                                    paddingVertical = 6.dp,
                                 )
+                                if (showIntervalPicker) {
+                                    Spacer(Modifier.height(8.dp))
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        presets.forEach { (mins, label) ->
+                                            val active = customIntervalText.isBlank() && selectedInterval == mins
+                                            NbButton(
+                                                text = label,
+                                                onClick = {
+                                                    selectedInterval = mins
+                                                    customIntervalText = ""
+                                                    showIntervalPicker = false
+                                                },
+                                                bg = if (active) NbInk else NbSlab,
+                                                fg = if (active) NbAcidLime else NbInk,
+                                                paddingHorizontal = 8.dp,
+                                                paddingVertical = 5.dp,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    OutlinedTextField(
+                                        value = customIntervalText,
+                                        onValueChange = {
+                                            customIntervalText = it
+                                            TimeFormat.parseCustomIntervalMin(it)?.let { parsed ->
+                                                selectedInterval = parsed
+                                            }
+                                        },
+                                        placeholder = { Text("自定义: 如 45m / 2h / 2天") },
+                                        singleLine = true,
+                                        shape = RectangleShape,
+                                        colors = fieldColors,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                         }
 
@@ -528,52 +543,83 @@ private fun FuckAdhdMobileApp(
                                         )
                                     }
                                     Spacer(Modifier.height(8.dp))
+                                    val isExpanded = expandedTodoId == t.id
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         NbButton(
                                             text = "✓ 完成",
-                                            onClick = { runAction("✓ 已完成") { api.completeTodo(t.id) } },
+                                            onClick = {
+                                                expandedTodoId = null
+                                                runAction("✓ 已完成") { api.completeTodo(t.id) }
+                                            },
                                             bg = NbAcidLime,
                                         )
                                         NbButton(
-                                            text = "⏭ 下回合",
+                                            text = "下回合",
                                             onClick = {
                                                 vibrate(30L)
+                                                expandedTodoId = null
                                                 nextRoundTarget = t
                                                 nextRoundNote = ""
                                                 nextRoundAfterMin = 120
                                                 nextRoundCustom = ""
                                             },
-                                            bg = NbElectricCyan,
+                                            bg = NbPaper,
                                         )
                                         NbButton(
-                                            text = "▶ 60s",
+                                            text = "⋯",
                                             onClick = {
-                                                vibrate(60L)
-                                                sprintTodoId = t.id
-                                                sprintTitle = t.title
-                                                sprintRemainSec = 60
+                                                expandedTodoId = if (isExpanded) null else t.id
                                             },
-                                            bg = NbPaper,
+                                            bg = if (isExpanded) NbInk else NbSlab,
+                                            fg = if (isExpanded) NbAcidLime else NbInk,
                                         )
-                                        NbButton(
-                                            text = "+15m",
-                                            onClick = { runAction("已延后 15m") { api.snoozeTodo(t.id, 15) } },
-                                            bg = NbPaper,
-                                        )
-                                        NbButton(
-                                            text = "🔥 轰炸",
-                                            onClick = { runAction("🔥 已触发 Lv.3 轰炸") { api.bombTodo(t.id) } },
-                                            bg = NbTangerine,
-                                        )
-                                        NbButton(
-                                            text = "删",
-                                            onClick = { runAction("已删除") { api.deleteTodo(t.id) } },
-                                            bg = NbSlab,
-                                            fg = NbMuted,
-                                        )
+                                    }
+                                    if (isExpanded) {
+                                        Spacer(Modifier.height(6.dp))
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            NbButton(
+                                                text = "先干 60 秒",
+                                                onClick = {
+                                                    vibrate(60L)
+                                                    expandedTodoId = null
+                                                    sprintTodoId = t.id
+                                                    sprintTitle = t.title
+                                                    sprintRemainSec = 60
+                                                },
+                                                bg = NbElectricCyan,
+                                            )
+                                            NbButton(
+                                                text = "延后 15m",
+                                                onClick = {
+                                                    expandedTodoId = null
+                                                    runAction("已延后 15m") { api.snoozeTodo(t.id, 15) }
+                                                },
+                                                bg = NbPaper,
+                                            )
+                                            NbButton(
+                                                text = "立即轰炸",
+                                                onClick = {
+                                                    expandedTodoId = null
+                                                    runAction("🔥 已触发 Lv.3 轰炸") { api.bombTodo(t.id) }
+                                                },
+                                                bg = NbTangerine,
+                                            )
+                                            NbButton(
+                                                text = "删除",
+                                                onClick = {
+                                                    expandedTodoId = null
+                                                    runAction("已删除") { api.deleteTodo(t.id) }
+                                                },
+                                                bg = NbSlab,
+                                                fg = NbMuted,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -658,32 +704,60 @@ private fun FuckAdhdMobileApp(
                                     }
                                 }
                                 Spacer(Modifier.height(8.dp))
+                                val isMemoExpanded = expandedMemoId == m.id
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.End,
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     NbButton(
-                                        text = "→X",
-                                        onClick = { runAction("已发 X") { api.syndicateMemo(m.id, "x") } },
-                                        bg = NbAcidLime,
+                                        text = "⋯",
+                                        onClick = {
+                                            expandedMemoId = if (isMemoExpanded) null else m.id
+                                        },
+                                        bg = if (isMemoExpanded) NbInk else NbSlab,
+                                        fg = if (isMemoExpanded) NbAcidLime else NbInk,
                                     )
-                                    NbButton(
-                                        text = "→B站",
-                                        onClick = { runAction("已发 B站") { api.syndicateMemo(m.id, "bilibili") } },
-                                        bg = NbAcidLime,
-                                    )
-                                    NbButton(
-                                        text = "→网易云",
-                                        onClick = { runAction("已发 网易云") { api.syndicateMemo(m.id, "netease") } },
-                                        bg = NbAcidLime,
-                                    )
-                                    Spacer(Modifier.weight(1f))
-                                    NbButton(
-                                        text = "删",
-                                        onClick = { runAction("已删除") { api.deleteMemo(m.id) } },
-                                        bg = NbSlab,
-                                        fg = NbMuted,
-                                    )
+                                }
+                                if (isMemoExpanded) {
+                                    Spacer(Modifier.height(6.dp))
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        NbButton(
+                                            text = "发到 X",
+                                            onClick = {
+                                                expandedMemoId = null
+                                                runAction("已发 X") { api.syndicateMemo(m.id, "x") }
+                                            },
+                                            bg = NbAcidLime,
+                                        )
+                                        NbButton(
+                                            text = "发到 B站",
+                                            onClick = {
+                                                expandedMemoId = null
+                                                runAction("已发 B站") { api.syndicateMemo(m.id, "bilibili") }
+                                            },
+                                            bg = NbAcidLime,
+                                        )
+                                        NbButton(
+                                            text = "发到 网易云",
+                                            onClick = {
+                                                expandedMemoId = null
+                                                runAction("已发 网易云") { api.syndicateMemo(m.id, "netease") }
+                                            },
+                                            bg = NbAcidLime,
+                                        )
+                                        NbButton(
+                                            text = "删除",
+                                            onClick = {
+                                                expandedMemoId = null
+                                                runAction("已删除") { api.deleteMemo(m.id) }
+                                            },
+                                            bg = NbSlab,
+                                            fg = NbMuted,
+                                        )
+                                    }
                                 }
                             }
                         }

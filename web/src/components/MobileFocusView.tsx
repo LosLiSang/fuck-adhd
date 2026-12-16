@@ -50,6 +50,7 @@ export function MobileFocusView({
   onGoMemos,
 }: MobileFocusViewProps) {
   const [cursor, setCursor] = useState(0);
+  const [showMore, setShowMore] = useState(false);
   const openTodos = todos.filter((t) => t.status === 'open');
 
   if (openTodos.length === 0) {
@@ -140,7 +141,7 @@ export function MobileFocusView({
         </div>
       )}
 
-      {isSprintingThis ? (
+      {isSprintingThis && (
         <div className="border-[3px] border-[var(--color-ink)] bg-[var(--color-acid-lime)] text-black p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <span className="font-bold text-xs uppercase tracking-wider">🚀 屏幕常亮冲刺中</span>
@@ -159,14 +160,6 @@ export function MobileFocusView({
             暂停冲刺
           </button>
         </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => onStartSprint(current)}
-          className="nb-btn !bg-[var(--color-electric-cyan)] !text-black w-full py-3.5 text-sm"
-        >
-          🚀 别想太多 · 先干 60 秒
-        </button>
       )}
 
       <button
@@ -180,30 +173,58 @@ export function MobileFocusView({
         ✓ 搞定了
       </button>
 
-      <button
-        type="button"
-        onClick={() => onNextRound(current)}
-        className="nb-btn w-full py-3 text-xs"
-      >
-        ⏭ 本回合已推进 · 设置几小时后跟进
-      </button>
-
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className={`grid gap-2.5 ${isSprintingThis ? 'grid-cols-1' : 'grid-cols-2'}`}>
         <button
           type="button"
-          onClick={() => onSnooze(current.id)}
+          onClick={() => onNextRound(current)}
           className="nb-btn py-3 text-xs"
         >
-          +15m 延后
+          ⏭ 下回合跟进
         </button>
-        <button
-          type="button"
-          onClick={() => onBomb(current.id)}
-          className="nb-btn py-3 text-xs !bg-[var(--color-tangerine)] !text-black"
-        >
-          🔥 立即轰炸我
-        </button>
+        {!isSprintingThis && (
+          <button
+            type="button"
+            onClick={() => onStartSprint(current)}
+            className="nb-btn !bg-[var(--color-electric-cyan)] !text-black py-3 text-xs"
+          >
+            🚀 先干 60 秒
+          </button>
+        )}
       </div>
+
+      <button
+        type="button"
+        aria-expanded={showMore}
+        onClick={() => setShowMore((v) => !v)}
+        className="nb-btn w-full py-2 text-xs"
+      >
+        {showMore ? '收起更多 ▴' : '更多操作（延后 / 轰炸）▾'}
+      </button>
+
+      {showMore && (
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setShowMore(false);
+              onSnooze(current.id);
+            }}
+            className="nb-btn py-3 text-xs"
+          >
+            +15m 延后
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowMore(false);
+              onBomb(current.id);
+            }}
+            className="nb-btn py-3 text-xs !bg-[var(--color-tangerine)] !text-black"
+          >
+            🔥 立即轰炸我
+          </button>
+        </div>
+      )}
     </section>
   );
 }

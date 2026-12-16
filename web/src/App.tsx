@@ -65,6 +65,7 @@ export default function App() {
     'Notification' in window ? Notification.permission : 'denied'
   );
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [showMenu, setShowMenu] = useState(false);
 
   const interactedRef = useRef(false);
   const toastTimerRef = useRef<number | undefined>(undefined);
@@ -314,18 +315,6 @@ export default function App() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            title="立即同步"
-            onClick={async () => {
-              await initSession();
-              showToast('已同步最新状态');
-            }}
-            className="nb-btn px-2.5 py-1.5 text-xs min-[860px]:hidden"
-          >
-            ↻
-          </button>
-
           {'Notification' in window && notifyPerm !== 'granted' && (
             <button
               type="button"
@@ -341,22 +330,6 @@ export default function App() {
               {notifyPerm === 'denied' ? '通知被拒' : '开启通知'}
             </button>
           )}
-
-          <button
-            type="button"
-            aria-pressed={soundEnabled}
-            title={soundEnabled ? '提示音已开' : '提示音已关'}
-            onClick={() => {
-              const next = !soundEnabled;
-              setSoundEnabled(next);
-              localStorage.setItem('fn_sound', next ? '1' : '0');
-            }}
-            className={`nb-btn px-2.5 py-1.5 text-xs ${
-              soundEnabled ? '!bg-[var(--color-electric-cyan)] !text-black' : ''
-            }`}
-          >
-            {soundEnabled ? '🔊' : '🔇'}
-          </button>
 
           {installPrompt && (
             <button
@@ -374,20 +347,61 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-            className="nb-btn px-2.5 py-1.5 text-xs"
+            aria-expanded={showMenu}
+            title="更多设置与管理后台"
+            onClick={() => setShowMenu((v) => !v)}
+            className={`nb-btn px-2.5 py-1.5 text-xs ${showMenu ? 'nb-btn-ink' : ''}`}
           >
-            {theme === 'light' ? '暗黑' : '白纸'}
+            {showMenu ? '⚙ 收起' : '⚙ 菜单'}
           </button>
-
-          <a
-            href="/admin"
-            className="nb-btn px-2.5 py-1.5 text-xs no-underline inline-flex items-center"
-          >
-            管理后台
-          </a>
         </div>
       </header>
+
+      {showMenu && (
+        <div className="nb-panel px-3.5 py-2.5 mb-4 sm:mb-5 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-bold opacity-80">偏好与系统工具</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                await initSession();
+                setShowMenu(false);
+                showToast('已同步最新状态');
+              }}
+              className="nb-btn px-2.5 py-1.5 text-xs"
+            >
+              ↻ 立即同步
+            </button>
+            <button
+              type="button"
+              aria-pressed={soundEnabled}
+              onClick={() => {
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                localStorage.setItem('fn_sound', next ? '1' : '0');
+              }}
+              className={`nb-btn px-2.5 py-1.5 text-xs ${
+                soundEnabled ? '!bg-[var(--color-electric-cyan)] !text-black' : ''
+              }`}
+            >
+              {soundEnabled ? '提示音：开' : '提示音：关'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+              className="nb-btn px-2.5 py-1.5 text-xs"
+            >
+              主题：{theme === 'light' ? '白纸' : '暗黑'}
+            </button>
+            <a
+              href="/admin"
+              className="nb-btn px-2.5 py-1.5 text-xs no-underline inline-flex items-center"
+            >
+              管理后台 ↗
+            </a>
+          </div>
+        </div>
+      )}
 
       {/* 60-Second Anti-Procrastination Micro-Sprint Banner (shown on desktop or non-focus mobile tabs) */}
       {sprint && (!isMobileViewport || mobileTab !== 'focus') && (

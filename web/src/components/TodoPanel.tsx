@@ -77,6 +77,8 @@ export function TodoPanel({
   const [intervalMin, setIntervalMin] = useState<number>(15);
   const [customVal, setCustomVal] = useState('');
   const [customUnit, setCustomUnit] = useState<'m' | 'h' | 'd'>('h');
+  const [showIntervalPicker, setShowIntervalPicker] = useState(false);
+  const [expandedTodoId, setExpandedTodoId] = useState<number | null>(null);
 
   const updateCustom = (rawVal: string, unit: 'm' | 'h' | 'd') => {
     setCustomVal(rawVal);
@@ -136,49 +138,64 @@ export function TodoPanel({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="提醒间隔">
-          {INTERVAL_OPTIONS.map((opt) => {
-            const active = customVal === '' && intervalMin === opt.value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  setIntervalMin(opt.value);
-                  setCustomVal('');
-                }}
-                className={`nb-btn px-2 py-1 text-xs ${
-                  active ? '!bg-[var(--color-ink)] !text-[var(--color-acid-lime)]' : ''
-                }`}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-          <div className="inline-flex items-center gap-1">
-            <input
-              type="number"
-              min={0.5}
-              step="any"
-              placeholder="自定义"
-              aria-label="自定义提醒数值"
-              value={customVal}
-              onChange={(e) => updateCustom(e.target.value, customUnit)}
-              className="nb-input w-[64px] px-1.5 py-1 text-xs"
-            />
-            <select
-              aria-label="自定义提醒单位"
-              value={customUnit}
-              onChange={(e) => updateCustom(customVal, e.target.value as 'm' | 'h' | 'd')}
-              className="nb-input px-1.5 py-1 text-xs font-bold"
-            >
-              <option value="m">分</option>
-              <option value="h">时</option>
-              <option value="d">天</option>
-            </select>
-          </div>
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            aria-expanded={showIntervalPicker}
+            onClick={() => setShowIntervalPicker((v) => !v)}
+            className="nb-btn px-2.5 py-1 text-xs"
+          >
+            {intervalMin <= 0 ? '提醒：不提醒' : `提醒：每 ${formatIntervalLabel(intervalMin)}`} {showIntervalPicker ? '▴' : '▾'}
+          </button>
+          <span className="text-[11px] font-bold opacity-70">敲回车直接钉住</span>
         </div>
+
+        {showIntervalPicker && (
+          <div className="flex flex-wrap items-center gap-1.5 p-2 bg-[var(--color-slab)] border-2 border-[var(--color-ink)]" role="group" aria-label="提醒间隔">
+            {INTERVAL_OPTIONS.map((opt) => {
+              const active = customVal === '' && intervalMin === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setIntervalMin(opt.value);
+                    setCustomVal('');
+                    setShowIntervalPicker(false);
+                  }}
+                  className={`nb-btn px-2 py-1 text-xs ${
+                    active ? '!bg-[var(--color-ink)] !text-[var(--color-acid-lime)]' : ''
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+            <div className="inline-flex items-center gap-1">
+              <input
+                type="number"
+                min={0.5}
+                step="any"
+                placeholder="自定义"
+                aria-label="自定义提醒数值"
+                value={customVal}
+                onChange={(e) => updateCustom(e.target.value, customUnit)}
+                className="nb-input w-[64px] px-1.5 py-1 text-xs"
+              />
+              <select
+                aria-label="自定义提醒单位"
+                value={customUnit}
+                onChange={(e) => updateCustom(customVal, e.target.value as 'm' | 'h' | 'd')}
+                className="nb-input px-1.5 py-1 text-xs font-bold"
+              >
+                <option value="m">分</option>
+                <option value="h">时</option>
+                <option value="d">天</option>
+              </select>
+            </div>
+          </div>
+        )}
       </form>
 
       <ul className="list-none m-0 p-0 flex flex-col gap-3">
@@ -237,64 +254,98 @@ export function TodoPanel({
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {isDone ? (
-                      <button
-                        type="button"
-                        onClick={() => onReopen(t.id)}
-                        className="nb-btn px-2 py-1 text-[11px]"
-                      >
-                        恢复
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onReopen(t.id)}
+                          className="nb-btn px-2 py-1 text-[11px]"
+                        >
+                          恢复
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDelete(t.id)}
+                          className="nb-btn px-2 py-1 text-[11px] hover:!bg-[var(--color-hot-pink)] hover:!text-white"
+                        >
+                          删
+                        </button>
+                      </>
                     ) : (
                       <>
                         <button
                           type="button"
                           onClick={() => onDone(t.id)}
-                          className="nb-btn nb-btn-primary px-2 py-1 text-[11px]"
+                          className="nb-btn nb-btn-primary px-2.5 py-1 text-[11px]"
                         >
                           完成
                         </button>
                         <button
                           type="button"
                           onClick={() => onNextRound(t)}
-                          title="本回合已交办/推进，设置几小时后再提醒跟进"
+                          title="本阶段已交办/推进，设置几小时后再提醒跟进"
                           className="nb-btn px-2 py-1 text-[11px]"
                         >
-                          ⏭ 下回合
+                          下回合
                         </button>
                         <button
                           type="button"
-                          onClick={() => onStartSprint(t)}
-                          title="反拖延：先只干 60 秒"
-                          className="nb-btn !bg-[var(--color-electric-cyan)] !text-black px-2 py-1 text-[11px]"
+                          aria-expanded={expandedTodoId === t.id}
+                          title="更多操作（60s 冲刺 / 延后 / 轰炸 / 删除）"
+                          onClick={() => setExpandedTodoId((prev) => (prev === t.id ? null : t.id))}
+                          className={`nb-btn px-2 py-1 text-[11px] ${
+                            expandedTodoId === t.id ? 'nb-btn-ink' : ''
+                          }`}
                         >
-                          ▶ 60s
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onSnooze(t.id)}
-                          className="nb-btn px-2 py-1 text-[11px]"
-                        >
-                          +15m
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onPoke(t.id)}
-                          title="立即发送 Lv.3 邮件/钉钉/微信轰炸"
-                          className="nb-btn px-2 py-1 text-[11px] hover:!bg-[var(--color-tangerine)]"
-                        >
-                          🔥 轰炸
+                          ⋯
                         </button>
                       </>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => onDelete(t.id)}
-                      className="nb-btn px-2 py-1 text-[11px] hover:!bg-[var(--color-hot-pink)] hover:!text-white"
-                    >
-                      删
-                    </button>
                   </div>
                 </div>
+                {!isDone && expandedTodoId === t.id && (
+                  <div className="flex flex-wrap gap-1.5 pt-2 border-t-2 border-dashed border-[var(--color-ink)]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExpandedTodoId(null);
+                        onStartSprint(t);
+                      }}
+                      className="nb-btn !bg-[var(--color-electric-cyan)] !text-black px-2 py-1 text-[11px]"
+                    >
+                      先干 60 秒
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExpandedTodoId(null);
+                        onSnooze(t.id);
+                      }}
+                      className="nb-btn px-2 py-1 text-[11px]"
+                    >
+                      延后 15 分钟
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExpandedTodoId(null);
+                        onPoke(t.id);
+                      }}
+                      className="nb-btn px-2 py-1 text-[11px] hover:!bg-[var(--color-tangerine)]"
+                    >
+                      立即轰炸
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExpandedTodoId(null);
+                        onDelete(t.id);
+                      }}
+                      className="nb-btn px-2 py-1 text-[11px] hover:!bg-[var(--color-hot-pink)] hover:!text-white"
+                    >
+                      删除
+                    </button>
+                  </div>
+                )}
               </li>
             );
           })
