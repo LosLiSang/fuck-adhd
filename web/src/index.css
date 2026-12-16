@@ -12,8 +12,8 @@
   --color-on-accent: #000000;
   --color-on-pink: #ffffff;
 
-  --font-sans: 'Inter', 'Helvetica Neue', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'JetBrains Mono', monospace;
+  --font-sans: 'Noto Sans SC', 'PingFang SC', 'Inter', 'Helvetica Neue', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'Maple Mono Normal NF CN', 'JetBrainsMonoNL Nerd Font Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --shadow-sm: 4px 4px 0 0 var(--color-ink);
   --shadow-lg: 8px 8px 0 0 var(--color-ink);
@@ -48,7 +48,7 @@ body {
   padding: 0;
   background: var(--color-slab);
   color: var(--color-ink);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.6;
   overflow-x: hidden;
@@ -72,7 +72,7 @@ textarea {
 
 .nb-heading {
   font-family: var(--font-sans);
-  font-weight: 900;
+  font-weight: 800;
   letter-spacing: -0.02em;
 }
 
@@ -100,9 +100,9 @@ textarea {
   color: var(--color-ink);
   border: 2px solid var(--color-ink);
   box-shadow: var(--shadow-sm);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   cursor: pointer;
   transition: transform var(--t-snap), box-shadow var(--t-snap), background-color var(--t-snap), color var(--t-snap);
@@ -156,7 +156,7 @@ textarea {
   background: var(--color-paper);
   color: var(--color-ink);
   border: 2px solid var(--color-ink);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   outline: none;
   transition: box-shadow var(--t-snap);
 }
