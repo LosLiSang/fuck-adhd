@@ -30,6 +30,10 @@ fn default_round() -> i64 {
     1
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
 pub struct Todo {
@@ -39,6 +43,12 @@ pub struct Todo {
     pub remind_interval_min: i64,
     #[serde(default)]
     pub backoff_enabled: bool,
+    #[serde(default)]
+    pub is_important: bool,
+    #[serde(default = "default_true")]
+    pub is_urgent: bool,
+    #[serde(default)]
+    pub due_at: Option<i64>,
     #[serde(default)]
     pub remind_count: i64,
     #[serde(default = "default_round")]
@@ -79,10 +89,12 @@ struct MemosResp {
 #[derive(Debug, Serialize)]
 struct CreateTodoReq<'a> {
     title: &'a str,
-    #[serde(rename = "remindIntervalMin")]
-    remind_interval_min: i64,
-    #[serde(rename = "backoffEnabled")]
-    backoff_enabled: bool,
+    #[serde(rename = "isImportant")]
+    is_important: bool,
+    #[serde(rename = "isUrgent")]
+    is_urgent: bool,
+    #[serde(rename = "dueAt", skip_serializing_if = "Option::is_none")]
+    due_at: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -123,33 +135,43 @@ pub fn fetch_todos(base_url: &str) -> Result<Vec<Todo>, String> {
 pub fn create_todo(
     base_url: &str,
     title: &str,
-    remind_interval_min: i64,
-    backoff_enabled: bool,
+    is_important: bool,
+    is_urgent: bool,
+    due_at: Option<i64>,
 ) -> Result<(), String> {
     let url = format!("{base_url}/api/todos");
     ureq::post(&url)
         .send_json(CreateTodoReq {
             title,
-            remind_interval_min,
-            backoff_enabled,
+            is_important,
+            is_urgent: if due_at.is_some() { true } else { is_urgent },
+            due_at,
         })
         .map_err(|e| format!("POST /api/todos: {e}"))?;
     Ok(())
 }
 
-pub fn update_todo_schedule(
+pub fn update_todo(
     base_url: &str,
     id: i64,
-    remind_interval_min: Option<i64>,
-    backoff_enabled: Option<bool>,
+    title: &str,
+    is_important: bool,
+    is_urgent: bool,
+    due_at: Option<i64>,
+    clear_due_at: bool,
 ) -> Result<(), String> {
     let url = format!("{base_url}/api/todos/{id}");
     let mut payload = serde_json::Map::new();
-    if let Some(mins) = remind_interval_min {
-        payload.insert("remindIntervalMin".to_string(), serde_json::json!(mins));
-    }
-    if let Some(bo) = backoff_enabled {
-        payload.insert("backoffEnabled".to_string(), serde_json::json!(bo));
+    payload.insert("title".to_string(), serde_json::json!(title));
+    payload.insert("isImportant".to_string(), serde_json::json!(is_important));
+    payload.insert(
+        "isUrgent".to_string(),
+        serde_json::json!(if due_at.is_some() { true } else { is_urgent }),
+    );
+    if clear_due_at {
+        payload.insert("clearDueAt".to_string(), serde_json::json!(true));
+    } else if let Some(ms) = due_at {
+        payload.insert("dueAt".to_string(), serde_json::json!(ms));
     }
     ureq::request("PATCH", &url)
         .send_json(serde_json::Value::Object(payload))
@@ -190,14 +212,6 @@ pub fn remind_now(base_url: &str, id: i64) -> Result<(), String> {
     ureq::post(&url)
         .send_string("")
         .map_err(|e| format!("POST remind-now: {e}"))?;
-    Ok(())
-}
-
-pub fn bomb_todo(base_url: &str, id: i64) -> Result<(), String> {
-    let url = format!("{base_url}/api/todos/{id}/remind-now");
-    ureq::post(&url)
-        .send_json(serde_json::json!({ "forceBomb": true }))
-        .map_err(|e| format!("POST remind-now bomb: {e}"))?;
     Ok(())
 }
 

@@ -1,20 +1,26 @@
 package com.loslisang.fuckadhd
 
 import android.Manifest
+import android.app.DatePickerDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,13 +29,18 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -49,8 +60,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,12 +92,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Calendar
 
 class MainActivity : ComponentActivity() {
     private val incomingShareState = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+        )
         handleShareIntent(intent)
 
         val prefs = AppPrefs(applicationContext)
@@ -145,24 +162,29 @@ private fun FuckAdhdMobileApp(
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     var todoDraft by remember { mutableStateOf("") }
-    var selectedInterval by remember { mutableIntStateOf(15) }
-    var customIntervalText by remember { mutableStateOf("") }
-    var selectedBackoff by remember { mutableStateOf(false) }
+    var selectedImportant by remember { mutableStateOf(false) }
+    var selectedUrgent by remember { mutableStateOf(true) }
+    var selectedDueAt by remember { mutableStateOf<Long?>(null) }
 
-    var sprintTodoId by remember { mutableStateOf<Long?>(null) }
-    var sprintTitle by remember { mutableStateOf("") }
-    var sprintRemainSec by remember { mutableIntStateOf(0) }
+    fun formatDueShort(ms: Long): String {
+        val cal = Calendar.getInstance().apply { timeInMillis = ms }
+        return "${cal.get(Calendar.MONTH) + 1}/${cal.get(Calendar.DAY_OF_MONTH)}"
+    }
 
     var nextRoundTarget by remember { mutableStateOf<TodoItem?>(null) }
     var nextRoundNote by remember { mutableStateOf("") }
     var nextRoundAfterMin by remember { mutableIntStateOf(120) }
     var nextRoundCustom by remember { mutableStateOf("") }
 
+    var editTarget by remember { mutableStateOf<TodoItem?>(null) }
+    var editTitle by remember { mutableStateOf("") }
+    var editImportant by remember { mutableStateOf(false) }
+    var editUrgent by remember { mutableStateOf(true) }
+    var editDueAt by remember { mutableStateOf<Long?>(null) }
+
     var memoDraft by remember { mutableStateOf(prefs.draftMemo) }
     var memoSearch by remember { mutableStateOf("") }
 
-    var showIntervalPicker by remember { mutableStateOf(false) }
-    var expandedTodoId by remember { mutableStateOf<Long?>(null) }
     var expandedMemoId by remember { mutableStateOf<Long?>(null) }
 
     fun vibrate(ms: Long = 50L) {
@@ -247,16 +269,6 @@ private fun FuckAdhdMobileApp(
         while (true) {
             delay(1000)
             nowMs = System.currentTimeMillis()
-            if (sprintTodoId != null) {
-                if (sprintRemainSec <= 1) {
-                    sprintTodoId = null
-                    sprintRemainSec = 0
-                    vibrate(250L)
-                    showToast("🎉 前 60 秒已突破！顺势做完或点完成")
-                } else {
-                    sprintRemainSec -= 1
-                }
-            }
         }
     }
 
@@ -274,6 +286,14 @@ private fun FuckAdhdMobileApp(
             .fillMaxSize()
             .background(NbSlab),
     ) {
+        // Status bar / display cutout safe area spacer
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(NbPaper)
+                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout)),
+        )
+
         // Header
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -285,27 +305,13 @@ private fun FuckAdhdMobileApp(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    contentAlignment = Alignment.Center,
+                Image(
+                    painter = painterResource(id = R.drawable.app_icon),
+                    contentDescription = "fuck-adhd",
+                    contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(32.dp)
-                        .background(NbInk)
+                        .size(34.dp)
                         .border(2.dp, NbInk),
-                ) {
-                    Text(
-                        "FA",
-                        color = NbAcidLime,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 14.sp,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    "FUCK-ADHD",
-                    color = NbInk,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 18.sp,
                 )
                 Spacer(Modifier.width(8.dp))
                 Box(
@@ -320,55 +326,6 @@ private fun FuckAdhdMobileApp(
                 onClick = { scope.launch { syncAll() } },
                 bg = NbSlab,
             )
-        }
-
-        // 60s Micro-Sprint Banner
-        if (sprintTodoId != null) {
-            val sId = sprintTodoId!!
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(NbAcidLime)
-                    .border(2.dp, NbInk)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    NbBadge(
-                        text = "00:%02d".format(sprintRemainSec),
-                        bg = NbInk,
-                        fg = NbAcidLime,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "🚀 $sprintTitle",
-                        color = NbInk,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                NbButton(
-                    text = "✓ 搞定",
-                    onClick = {
-                        sprintTodoId = null
-                        runAction("✓ 已完成") { api.completeTodo(sId) }
-                    },
-                    bg = NbPaper,
-                )
-                Spacer(Modifier.width(4.dp))
-                NbButton(
-                    text = "✕",
-                    onClick = { sprintTodoId = null },
-                    bg = NbWhite,
-                )
-            }
         }
 
         // Status toast strip
@@ -393,20 +350,14 @@ private fun FuckAdhdMobileApp(
         Box(modifier = Modifier.weight(1f)) {
             when (activeTab) {
                 0 -> {
-                    val presets = listOf(
-                        15 to "15M",
-                        60 to "1H",
-                        360 to "6H",
-                        1440 to "1D",
-                        4320 to "3D",
-                        0 to "不提醒",
-                    )
                     LazyColumn(
                         contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         item {
+                            val hasDue = selectedDueAt != null && selectedDueAt!! > 0L
+                            val effUrgent = hasDue || selectedUrgent
                             NbCard(bg = NbPaper) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -415,7 +366,7 @@ private fun FuckAdhdMobileApp(
                                     OutlinedTextField(
                                         value = todoDraft,
                                         onValueChange = { todoDraft = it },
-                                        placeholder = { Text("眼下只盯 1~3 件…") },
+                                        placeholder = { Text("添加待办…") },
                                         singleLine = true,
                                         shape = RectangleShape,
                                         colors = fieldColors,
@@ -423,72 +374,82 @@ private fun FuckAdhdMobileApp(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     NbButton(
-                                        text = "添加",
+                                        text = "添加待办",
                                         onClick = {
                                             val clean = todoDraft.trim()
                                             if (clean.isEmpty()) return@NbButton
-                                            val effective = TimeFormat.parseCustomIntervalMin(customIntervalText)
-                                                ?: selectedInterval
+                                            val dueToSend = selectedDueAt
+                                            val impToSend = selectedImportant
+                                            val urgToSend = effUrgent
                                             todoDraft = ""
-                                            runAction("已钉住") { api.createTodo(clean, effective, selectedBackoff) }
+                                            selectedDueAt = null
+                                            runAction("已添加待办") {
+                                                api.createTodo(
+                                                    clean,
+                                                    impToSend,
+                                                    urgToSend,
+                                                    dueToSend,
+                                                )
+                                            }
                                         },
                                         bg = NbAcidLime,
                                         paddingVertical = 14.dp,
                                     )
                                 }
                                 Spacer(Modifier.height(8.dp))
-                                val backoffTag = if (selectedInterval > 0 && selectedBackoff) " · 退避" else ""
-                                NbButton(
-                                    text = "${if (selectedInterval == 0) "提醒：不提醒" else "提醒：每 ${TimeFormat.formatIntervalShort(selectedInterval)}$backoffTag"} ${if (showIntervalPicker) "▴" else "▾"}",
-                                    onClick = { showIntervalPicker = !showIntervalPicker },
-                                    bg = NbSlab,
-                                    paddingHorizontal = 10.dp,
-                                    paddingVertical = 6.dp,
-                                )
-                                if (showIntervalPicker) {
-                                    Spacer(Modifier.height(8.dp))
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        presets.forEach { (mins, label) ->
-                                            val active = customIntervalText.isBlank() && selectedInterval == mins
-                                            NbButton(
-                                                text = label,
-                                                onClick = {
-                                                    selectedInterval = mins
-                                                    customIntervalText = ""
-                                                    showIntervalPicker = false
-                                                },
-                                                bg = if (active) NbInk else NbSlab,
-                                                fg = if (active) NbAcidLime else NbInk,
-                                                paddingHorizontal = 8.dp,
-                                                paddingVertical = 5.dp,
-                                            )
-                                        }
-                                        NbButton(
-                                            text = if (selectedBackoff) "指数退避：开" else "指数退避：关",
-                                            onClick = { selectedBackoff = !selectedBackoff },
-                                            bg = if (selectedBackoff) NbElectricCyan else NbPaper,
-                                            fg = NbInk,
-                                            paddingHorizontal = 8.dp,
-                                            paddingVertical = 5.dp,
-                                        )
-                                    }
-                                    Spacer(Modifier.height(6.dp))
-                                    OutlinedTextField(
-                                        value = customIntervalText,
-                                        onValueChange = {
-                                            customIntervalText = it
-                                            TimeFormat.parseCustomIntervalMin(it)?.let { parsed ->
-                                                selectedInterval = parsed
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    NbButton(
+                                        text = "重要标记",
+                                        onClick = { selectedImportant = !selectedImportant },
+                                        bg = if (selectedImportant) NbAcidLime else NbPaper,
+                                        fg = NbInk,
+                                        paddingHorizontal = 10.dp,
+                                        paddingVertical = 6.dp,
+                                    )
+                                    NbButton(
+                                        text = if (hasDue) "紧急(截止)" else "紧急标记",
+                                        onClick = {
+                                            if (hasDue) {
+                                                showToast("带截止日期的待办自动视为紧急")
+                                            } else {
+                                                selectedUrgent = !selectedUrgent
                                             }
                                         },
-                                        placeholder = { Text("自定义: 如 45m / 2h / 2天") },
-                                        singleLine = true,
-                                        shape = RectangleShape,
-                                        colors = fieldColors,
-                                        modifier = Modifier.fillMaxWidth(),
+                                        bg = if (effUrgent) NbHotPink else NbPaper,
+                                        fg = if (effUrgent) NbWhite else NbInk,
+                                        paddingHorizontal = 10.dp,
+                                        paddingVertical = 6.dp,
+                                    )
+                                    NbButton(
+                                        text = if (hasDue) "⏰ ${formatDueShort(selectedDueAt!!)} ✕" else "📅 截止日期",
+                                        onClick = {
+                                            if (hasDue) {
+                                                selectedDueAt = null
+                                            } else {
+                                                val cal = Calendar.getInstance()
+                                                DatePickerDialog(
+                                                    context,
+                                                    { _, y, m, d ->
+                                                        val picked = Calendar.getInstance().apply {
+                                                            set(y, m, d, 23, 59, 59)
+                                                            set(Calendar.MILLISECOND, 0)
+                                                        }
+                                                        selectedDueAt = picked.timeInMillis
+                                                        selectedUrgent = true
+                                                    },
+                                                    cal.get(Calendar.YEAR),
+                                                    cal.get(Calendar.MONTH),
+                                                    cal.get(Calendar.DAY_OF_MONTH),
+                                                ).show()
+                                            }
+                                        },
+                                        bg = if (hasDue) NbTangerine else NbSlab,
+                                        fg = NbInk,
+                                        paddingHorizontal = 10.dp,
+                                        paddingVertical = 6.dp,
                                     )
                                 }
                             }
@@ -498,7 +459,7 @@ private fun FuckAdhdMobileApp(
                             item {
                                 NbCard(bg = NbPaper) {
                                     Text(
-                                        "眼下没有挂着的 TODO 🎉",
+                                        "眼下没有挂着的待办 🎉",
                                         fontWeight = FontWeight.Bold,
                                         color = NbMuted,
                                     )
@@ -507,11 +468,24 @@ private fun FuckAdhdMobileApp(
                         } else {
                             items(todos, key = { it.id }) { t ->
                                 val cd = TimeFormat.formatCountdown(t.nextRemindAt, t.remindIntervalMin, nowMs)
+                                val isQ1 = t.isImportant && t.isUrgent
                                 NbCard(
                                     bg = NbPaper,
-                                    borderColor = if (cd.urgent) NbHotPink else NbInk,
-                                    borderWidth = if (cd.urgent) 3.dp else 2.dp,
+                                    borderColor = if (cd.urgent || isQ1) NbHotPink else NbInk,
+                                    borderWidth = if (cd.urgent || isQ1) 3.dp else 2.dp,
                                 ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                vibrate(20L)
+                                                editTarget = t
+                                                editTitle = t.title
+                                                editImportant = t.isImportant
+                                                editUrgent = t.isUrgent
+                                                editDueAt = t.dueAt?.takeIf { it > 0L }
+                                            },
+                                    ) {
                                     Text(
                                         t.title,
                                         color = NbInk,
@@ -519,13 +493,32 @@ private fun FuckAdhdMobileApp(
                                         fontSize = 16.sp,
                                     )
                                     Spacer(Modifier.height(6.dp))
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
+                                        val (qLabel, qBg, qFg) = when {
+                                            t.isImportant && t.isUrgent -> Triple("🔥 立刻干", NbHotPink, NbWhite)
+                                            t.isImportant && !t.isUrgent -> Triple("🎯 稳步推", NbAcidLime, NbInk)
+                                            !t.isImportant && t.isUrgent -> Triple("⚡ 速清", NbElectricCyan, NbInk)
+                                            else -> Triple("🧊 佛系", NbSlab, NbInk)
+                                        }
+                                        NbBadge(
+                                            text = qLabel,
+                                            bg = qBg,
+                                            fg = qFg,
+                                        )
+                                        if (t.dueAt != null && t.dueAt > 0L) {
+                                            val overdue = t.dueAt < nowMs
+                                            NbBadge(
+                                                text = "⏰ 截止 ${formatDueShort(t.dueAt)}",
+                                                bg = if (overdue) NbHotPink else NbTangerine,
+                                                fg = if (overdue) NbWhite else NbInk,
+                                            )
+                                        }
                                         if (t.round > 1) {
                                             NbBadge(
-                                                text = "R${t.round}",
+                                                text = "第${t.round}步",
                                                 bg = NbElectricCyan,
                                                 fg = NbInk,
                                             )
@@ -553,14 +546,14 @@ private fun FuckAdhdMobileApp(
                                     if (t.stageNote.isNotBlank()) {
                                         Spacer(Modifier.height(6.dp))
                                         Text(
-                                            "↪ 上回合：${t.stageNote}",
+                                            "↪ 上一步：${t.stageNote}",
                                             color = NbInk,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                         )
                                     }
+                                    }
                                     Spacer(Modifier.height(8.dp))
-                                    val isExpanded = expandedTodoId == t.id
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -568,16 +561,14 @@ private fun FuckAdhdMobileApp(
                                         NbButton(
                                             text = "✓ 完成",
                                             onClick = {
-                                                expandedTodoId = null
                                                 runAction("✓ 已完成") { api.completeTodo(t.id) }
                                             },
                                             bg = NbAcidLime,
                                         )
                                         NbButton(
-                                            text = "下回合",
+                                            text = "下一步",
                                             onClick = {
                                                 vibrate(30L)
-                                                expandedTodoId = null
                                                 nextRoundTarget = t
                                                 nextRoundNote = ""
                                                 nextRoundAfterMin = 120
@@ -585,91 +576,6 @@ private fun FuckAdhdMobileApp(
                                             },
                                             bg = NbPaper,
                                         )
-                                        NbButton(
-                                            text = "⋯",
-                                            onClick = {
-                                                expandedTodoId = if (isExpanded) null else t.id
-                                            },
-                                            bg = if (isExpanded) NbInk else NbSlab,
-                                            fg = if (isExpanded) NbAcidLime else NbInk,
-                                        )
-                                    }
-                                    if (isExpanded) {
-                                        Spacer(Modifier.height(6.dp))
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            NbButton(
-                                                text = "先干 60 秒",
-                                                onClick = {
-                                                    vibrate(60L)
-                                                    expandedTodoId = null
-                                                    sprintTodoId = t.id
-                                                    sprintTitle = t.title
-                                                    sprintRemainSec = 60
-                                                },
-                                                bg = NbElectricCyan,
-                                            )
-                                            NbButton(
-                                                text = "延后 15m",
-                                                onClick = {
-                                                    expandedTodoId = null
-                                                    runAction("已延后 15m") { api.snoozeTodo(t.id, 15) }
-                                                },
-                                                bg = NbPaper,
-                                            )
-                                            NbButton(
-                                                text = "立即轰炸",
-                                                onClick = {
-                                                    expandedTodoId = null
-                                                    runAction("🔥 已触发 Lv.3 轰炸") { api.bombTodo(t.id) }
-                                                },
-                                                bg = NbTangerine,
-                                            )
-                                            NbButton(
-                                                text = "删除",
-                                                onClick = {
-                                                    expandedTodoId = null
-                                                    runAction("已删除") { api.deleteTodo(t.id) }
-                                                },
-                                                bg = NbSlab,
-                                                fg = NbMuted,
-                                            )
-                                        }
-                                        Spacer(Modifier.height(6.dp))
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            presets.forEach { (mins, label) ->
-                                                val active = t.remindIntervalMin == mins
-                                                NbButton(
-                                                    text = label,
-                                                    onClick = {
-                                                        runAction("已更新提醒周期") {
-                                                            api.updateTodoSchedule(t.id, remindIntervalMin = mins)
-                                                        }
-                                                    },
-                                                    bg = if (active) NbInk else NbPaper,
-                                                    fg = if (active) NbAcidLime else NbInk,
-                                                    paddingHorizontal = 7.dp,
-                                                    paddingVertical = 4.dp,
-                                                )
-                                            }
-                                            NbButton(
-                                                text = if (t.backoffEnabled) "指数退避：开" else "指数退避：关",
-                                                onClick = {
-                                                    runAction("已切换指数退避") {
-                                                        api.updateTodoSchedule(t.id, backoffEnabled = !t.backoffEnabled)
-                                                    }
-                                                },
-                                                bg = if (t.backoffEnabled) NbElectricCyan else NbPaper,
-                                                fg = NbInk,
-                                                paddingHorizontal = 8.dp,
-                                                paddingVertical = 4.dp,
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -903,7 +809,7 @@ private fun FuckAdhdMobileApp(
 
                         item {
                             NbCard(bg = NbPaper) {
-                                Text("多端轰炸通道状态", fontWeight = FontWeight.Black, color = NbInk)
+                                Text("多端提醒通道状态", fontWeight = FontWeight.Black, color = NbInk)
                                 Spacer(Modifier.height(8.dp))
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     NbBadge(
@@ -978,7 +884,7 @@ private fun FuckAdhdMobileApp(
             title = {
                 Column {
                     Text(
-                        "⏭ 第 $currentRound 回合 → 第 ${currentRound + 1} 回合",
+                        "⏭ 第 $currentRound 步 → 第 ${currentRound + 1} 步",
                         color = NbInk,
                         fontWeight = FontWeight.Black,
                         fontSize = 16.sp,
@@ -997,7 +903,7 @@ private fun FuckAdhdMobileApp(
                     OutlinedTextField(
                         value = nextRoundNote,
                         onValueChange = { nextRoundNote = it },
-                        placeholder = { Text("本阶段卡点/进展（如：已发消息让同事处理）") },
+                        placeholder = { Text("这一步进展/卡点（如：已发消息让同事处理）") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -1052,12 +958,12 @@ private fun FuckAdhdMobileApp(
             },
             confirmButton = {
                 NbButton(
-                    text = "✓ 进入第 ${currentRound + 1} 回合",
+                    text = "✓ 进入下一步",
                     onClick = {
                         val noteToSend = nextRoundNote.trim()
                         val minsToSend = effectiveMin
                         nextRoundTarget = null
-                        runAction("已进入第 ${currentRound + 1} 回合（${TimeFormat.formatIntervalShort(minsToSend)} 后提醒）") {
+                        runAction("已进入第 ${currentRound + 1} 步（${TimeFormat.formatIntervalShort(minsToSend)} 后提醒）") {
                             api.nextRoundTodo(target.id, noteToSend, minsToSend)
                         }
                     },
@@ -1070,6 +976,150 @@ private fun FuckAdhdMobileApp(
                     onClick = { nextRoundTarget = null },
                     bg = NbWhite,
                 )
+            },
+        )
+    }
+
+    editTarget?.let { target ->
+        val hasEditDue = editDueAt != null && editDueAt!! > 0L
+        val effEditUrgent = hasEditDue || editUrgent
+        val qHint = when {
+            editImportant && effEditUrgent -> "🔥 立刻干 (Q1)"
+            editImportant && !effEditUrgent -> "🎯 稳步推 (Q2)"
+            !editImportant && effEditUrgent -> "⚡ 速清 (Q3)"
+            else -> "🧊 佛系 (Q4 · 自动退避)"
+        }
+        AlertDialog(
+            onDismissRequest = { editTarget = null },
+            containerColor = NbPaper,
+            shape = RectangleShape,
+            title = {
+                Column {
+                    Text(
+                        "✎ 编辑待办",
+                        color = NbInk,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 16.sp,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        qHint,
+                        color = NbMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editTitle,
+                        onValueChange = { editTitle = it },
+                        placeholder = { Text("待办标题") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = NbInk,
+                            unfocusedBorderColor = NbInk,
+                            focusedContainerColor = NbWhite,
+                            unfocusedContainerColor = NbWhite,
+                        ),
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        NbButton(
+                            text = "重要标记",
+                            onClick = { editImportant = !editImportant },
+                            bg = if (editImportant) NbAcidLime else NbWhite,
+                            fg = NbInk,
+                        )
+                        NbButton(
+                            text = if (hasEditDue) "紧急(截止)" else "紧急标记",
+                            onClick = {
+                                if (hasEditDue) {
+                                    showToast("带截止日期的待办自动视为紧急")
+                                } else {
+                                    editUrgent = !editUrgent
+                                }
+                            },
+                            bg = if (effEditUrgent) NbHotPink else NbWhite,
+                            fg = if (effEditUrgent) NbWhite else NbInk,
+                        )
+                        NbButton(
+                            text = if (hasEditDue) "⏰ ${formatDueShort(editDueAt!!)} ✕" else "📅 截止日期",
+                            onClick = {
+                                if (hasEditDue) {
+                                    editDueAt = null
+                                } else {
+                                    val cal = Calendar.getInstance()
+                                    DatePickerDialog(
+                                        context,
+                                        { _, y, m, d ->
+                                            val picked = Calendar.getInstance().apply {
+                                                set(y, m, d, 23, 59, 59)
+                                                set(Calendar.MILLISECOND, 0)
+                                            }
+                                            editDueAt = picked.timeInMillis
+                                            editUrgent = true
+                                        },
+                                        cal.get(Calendar.YEAR),
+                                        cal.get(Calendar.MONTH),
+                                        cal.get(Calendar.DAY_OF_MONTH),
+                                    ).show()
+                                }
+                            },
+                            bg = if (hasEditDue) NbTangerine else NbSlab,
+                            fg = NbInk,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                NbButton(
+                    text = "✓ 保存",
+                    onClick = {
+                        val clean = editTitle.trim()
+                        if (clean.isEmpty()) {
+                            showToast("待办标题不能为空")
+                            return@NbButton
+                        }
+                        val imp = editImportant
+                        val urg = effEditUrgent
+                        val due = editDueAt
+                        editTarget = null
+                        runAction("已保存修改") {
+                            api.updateTodo(
+                                id = target.id,
+                                title = clean,
+                                isImportant = imp,
+                                isUrgent = urg,
+                                dueAt = due,
+                                clearDueAt = due == null,
+                            )
+                        }
+                    },
+                    bg = NbAcidLime,
+                )
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    NbButton(
+                        text = "删除",
+                        onClick = {
+                            editTarget = null
+                            runAction("已删除") { api.deleteTodo(target.id) }
+                        },
+                        bg = NbHotPink,
+                        fg = NbWhite,
+                    )
+                    NbButton(
+                        text = "取消",
+                        onClick = { editTarget = null },
+                        bg = NbWhite,
+                    )
+                }
             },
         )
     }

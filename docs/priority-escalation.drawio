@@ -1,0 +1,118 @@
+<mxfile>
+  <diagram id="V-FVVdfnUurjgeodGcmU" name="Page-1">
+    <mxGraphModel adaptiveColors="auto">
+  <root>
+    <mxCell id="0"/>
+    <mxCell id="1" parent="0"/>
+
+    <mxCell id="title" value="&lt;b&gt;fuck-adhd · 任务「重要 × 紧急」四象限与 Lv.1 → Lv.2 → Lv.3 动态升级机制&lt;/b&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#161614;fontColor=#C8FF00;strokeColor=#161614;fontSize=15;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="1">
+      <mxGeometry x="40" y="20" width="1280" height="44" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="matrix_box" value="1. 人工录入分类：重要 × 紧急 四象限（2×2 开关，录入零负担）" style="swimlane;startSize=32;whiteSpace=wrap;html=1;fillColor=#F5F4EF;strokeColor=#161614;fontColor=#161614;fontStyle=1;fontSize=13;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="1">
+      <mxGeometry x="40" y="84" width="580" height="524" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="col_urgent" value="&lt;b&gt;紧急 (is_urgent = 1)&lt;/b&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFE4EC;strokeColor=#FF2D6B;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="matrix_box">
+      <mxGeometry x="60" y="42" width="248" height="28" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="col_not_urgent" value="&lt;b&gt;不紧急 (is_urgent = 0)&lt;/b&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ECEAE2;strokeColor=#161614;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="matrix_box">
+      <mxGeometry x="322" y="42" width="246" height="28" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="row_imp" value="&lt;b&gt;重&lt;br&gt;要&lt;br&gt;(1)&lt;/b&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#F4FFD1;strokeColor=#161614;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="matrix_box">
+      <mxGeometry x="12" y="82" width="38" height="202" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="row_not_imp" value="&lt;b&gt;不&lt;br&gt;重&lt;br&gt;要&lt;br&gt;(0)&lt;/b&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ECEAE2;strokeColor=#161614;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="matrix_box">
+      <mxGeometry x="12" y="302" width="38" height="202" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="q1" value="&lt;b&gt;Q1 · 🔥 立刻干（重要 + 紧急）&lt;/b&gt;&lt;br&gt;──────────────&lt;br&gt;• 默认周期：每 15M（禁退避）&lt;br&gt;• 忽略自动加速，最高升至 &lt;b&gt;Lv.3&lt;/b&gt;&lt;br&gt;• 渠道：弹窗 + 微信 + 钉钉 + 邮件提醒&lt;br&gt;• 悬浮窗最优先置顶展示&lt;br&gt;• 例：线上故障 / 今日截止对接" style="rounded=0;whiteSpace=wrap;html=1;align=left;spacingLeft=10;spacingRight=8;fillColor=#FFF0F5;strokeColor=#FF2D6B;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="matrix_box">
+      <mxGeometry x="60" y="82" width="248" height="202" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="q2" value="&lt;b&gt;Q2 · 🎯 稳步推（重要 + 不紧急）&lt;/b&gt;&lt;br&gt;──────────────&lt;br&gt;• 默认周期：每 6H / 1D（不加速）&lt;br&gt;• 温和提醒，最高封顶 &lt;b&gt;Lv.2&lt;/b&gt;&lt;br&gt;• 渠道：弹窗 → 微信 / 单封邮件提醒&lt;br&gt;• 绝不连发催轰，不打断心流&lt;br&gt;• 例：长期项目 / 写作 / 体检" style="rounded=0;whiteSpace=wrap;html=1;align=left;spacingLeft=10;spacingRight=8;fillColor=#F9FFE0;strokeColor=#161614;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="matrix_box">
+      <mxGeometry x="322" y="82" width="246" height="202" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="q3" value="&lt;b&gt;Q3 · ⚡ 速清（不重要 + 紧急）&lt;/b&gt;&lt;br&gt;──────────────&lt;br&gt;• 默认周期：每 1H（固定节奏）&lt;br&gt;• 催促速清，最高封顶 &lt;b&gt;Lv.2&lt;/b&gt;&lt;br&gt;• 渠道：弹窗 + 微信 / 钉钉单条&lt;br&gt;• 提醒 2 分钟甩掉或推进下回合&lt;br&gt;• 例：回消息 / 填表 / 取快递" style="rounded=0;whiteSpace=wrap;html=1;align=left;spacingLeft=10;spacingRight=8;fillColor=#E6FAFF;strokeColor=#0099CC;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="matrix_box">
+      <mxGeometry x="60" y="302" width="248" height="202" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="q4" value="&lt;b&gt;Q4 · 🧊 佛系（不重要 + 不紧急）&lt;/b&gt;&lt;br&gt;──────────────&lt;br&gt;• 默认周期：每 3D + &lt;b&gt;默认指数退避&lt;/b&gt;&lt;br&gt;• 永远锁定 &lt;b&gt;Lv.1&lt;/b&gt;（3D→6D→7D 封顶）&lt;br&gt;• 渠道：仅桌面弹窗 / 列表静默&lt;br&gt;• 不发微信、钉钉与邮件提醒&lt;br&gt;• 例：整理桌面 / 以后再看的点子" style="rounded=0;whiteSpace=wrap;html=1;align=left;spacingLeft=10;spacingRight=8;fillColor=#F4F4F5;strokeColor=#6E6D66;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="matrix_box">
+      <mxGeometry x="322" y="302" width="246" height="202" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="lv_box" value="2. 系统自动升级引擎：按忽略次数 (remind_count) 动态加压" style="swimlane;startSize=32;whiteSpace=wrap;html=1;fillColor=#FFFDF7;strokeColor=#161614;fontColor=#161614;fontStyle=1;fontSize=13;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="1">
+      <mxGeometry x="740" y="84" width="580" height="524" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="lv1" value="&lt;b&gt;Lv.1 · ⏰ 常规提醒（remind_count = 1，或开启指数退避）&lt;/b&gt;&lt;br&gt;• 适用象限：Q1 / Q2 / Q3 / Q4（Q4 永远锁定此级）&lt;br&gt;• 文案：温和提醒「每 X 周期提醒 · 点开处理或推进下回合」&lt;br&gt;• 动作：桌面右下角常驻弹窗（SSE）+ 象限允许的基础单条推送" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=12;spacingRight=10;fillColor=#F4FFD1;strokeColor=#161614;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="lv_box">
+      <mxGeometry x="24" y="52" width="532" height="114" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="lv2" value="&lt;b&gt;Lv.2 · ⚠️ 加压催办（remind_count = 2，已忽略 1 次）&lt;/b&gt;&lt;br&gt;• 适用象限：Q1 / Q2（封顶）/ Q3（封顶）&lt;br&gt;• 文案：「你已忽略 1 次！别想着完美做完，现在只做前 60 秒」&lt;br&gt;• 动作：Q1 叠加邮件提醒（1 封）+ 钉钉加压；Q2/Q3 叠加微信或单封邮件" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=12;spacingRight=10;fillColor=#FFF3D6;strokeColor=#FF8A00;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="lv_box">
+      <mxGeometry x="24" y="216" width="532" height="114" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="lv3" value="&lt;b&gt;Lv.3 · 🚨🔥 强力催办（remind_count ≥ 3 或手动触发）&lt;/b&gt;&lt;br&gt;• 适用象限：仅 Q1（重要 + 紧急）&lt;br&gt;• 动作：钉钉连发 @手机号/@all + 邮件提醒连发（1~5 封高优防折叠）&lt;br&gt;• 策略：可选穿透免打扰时段，直到点「搞定了」或「下一回合」才停火" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=12;spacingRight=10;fillColor=#FFE4EC;strokeColor=#FF2D6B;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="lv_box">
+      <mxGeometry x="24" y="380" width="532" height="118" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_lv1_lv2" value="忽略 +1" style="strokeColor=#FF8A00;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=page;labelPlacement=auto;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" source="lv1" target="lv2" parent="lv_box">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_lv2_lv3" value="继续忽略 (仅 Q1)" style="strokeColor=#FF2D6B;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=page;labelPlacement=auto;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" source="lv2" target="lv3" parent="lv_box">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="db_todo" value="&lt;b&gt;SQLite todos 表&lt;/b&gt;&lt;br&gt;is_important / is_urgent&lt;br&gt;remind_count / backoff_enabled" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=10;spacingTop=6;spacingBottom=4;fillColor=#ECEAE2;strokeColor=#161614;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="1">
+      <mxGeometry x="40" y="654" width="260" height="104" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="act_done" value="&lt;b&gt;✓ 点击「搞定了」&lt;/b&gt;&lt;br&gt;status = done&lt;br&gt;所有渠道彻底停火" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#C8FF00;strokeColor=#161614;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="1">
+      <mxGeometry x="350" y="666" width="270" height="82" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="act_next" value="&lt;b&gt;⏭「下一回合」/ 调整周期&lt;/b&gt;&lt;br&gt;remind_count 归零 → 回到 Lv.1&lt;br&gt;按新时间点重新轮询跟进" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#00D4FF;strokeColor=#161614;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="1">
+      <mxGeometry x="740" y="666" width="275" height="82" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="act_quiet" value="&lt;b&gt;🌙 免打扰时段 &amp;amp; 图例&lt;/b&gt;&lt;br&gt;默认拦截外部推送（保留桌面 SSE）&lt;br&gt;可设仅 Q1 穿透 · 虚线=停火/重置回环" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#161614;fontColor=#161614;fontSize=12;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;" vertex="1" parent="1">
+      <mxGeometry x="1045" y="666" width="275" height="82" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e_q1_lv3" value="跑满 Lv.1→Lv.3" style="strokeColor=#FF2D6B;fontColor=#FF2D6B;fontSize=11;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=page;labelPlacement=auto;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" source="q1" target="lv3" parent="1">
+      
+    <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="285" y="267" /><mxPoint x="285" y="110" /><mxPoint x="661" y="110" /><mxPoint x="661" y="523" /></Array></mxGeometry></mxCell>
+
+    <mxCell id="e_q2_lv2" value="封顶 Lv.2" style="strokeColor=#161614;fontColor=#161614;fontSize=11;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=page;labelPlacement=auto;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" source="q2" target="lv2" parent="1">
+      
+    <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="675" y="267" /><mxPoint x="675" y="357" /></Array></mxGeometry></mxCell>
+
+    <mxCell id="e_q3_lv2" value="封顶 Lv.2" style="strokeColor=#0099CC;fontColor=#0099CC;fontSize=11;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=page;labelPlacement=auto;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" source="q3" target="lv2" parent="1">
+      
+    <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="224" y="604" /><mxPoint x="703" y="604" /><mxPoint x="703" y="357" /></Array></mxGeometry></mxCell>
+
+    <mxCell id="e_q4_lv1" value="锁定 Lv.1" style="strokeColor=#6E6D66;fontColor=#6E6D66;fontSize=11;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=page;labelPlacement=auto;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" source="q4" target="lv1" parent="1">
+      
+    <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="689" y="487" /><mxPoint x="689" y="193" /></Array></mxGeometry></mxCell>
+
+    <mxCell id="e_db_matrix" value="持久化字段" style="strokeColor=#161614;fontColor=#161614;fontSize=11;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=page;labelPlacement=auto;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" source="db_todo" target="matrix_box" parent="1">
+      
+    <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="170" y="621" /><mxPoint x="36" y="621" /><mxPoint x="36" y="358" /><mxPoint x="330" y="358" /></Array></mxGeometry></mxCell>
+
+    <mxCell id="e_lv_done" value="停火" style="dashed=1;strokeColor=#161614;fontColor=#161614;fontSize=11;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=page;labelPlacement=auto;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" source="lv_box" target="act_done" parent="1">
+      
+    <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="647" y="346" /><mxPoint x="647" y="707" /></Array></mxGeometry></mxCell>
+
+    <mxCell id="e_lv_next" value="归零回 Lv.1" style="dashed=1;strokeColor=#0099CC;fontColor=#0099CC;fontSize=11;fontFamily=Bright Serif Code,SimSun,monospace;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=page;labelPlacement=auto;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" source="act_next" target="lv_box" parent="1">
+      
+    <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="878" y="624" /><mxPoint x="748" y="624" /><mxPoint x="748" y="346" /></Array></mxGeometry></mxCell>
+  </root>
+</mxGraphModel>
+  </diagram>
+</mxfile>

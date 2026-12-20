@@ -16,6 +16,7 @@ use win_tray::TrayCommand;
 
 const UI_FONT: &str = "Noto Sans SC";
 const MONO_FONT: &str = "Maple Mono Normal NF CN";
+const APP_ICON_PNG: &[u8] = include_bytes!("../assets/icon-64.png");
 
 #[derive(Clone, Copy)]
 struct Palette {
@@ -192,6 +193,115 @@ fn format_countdown_mmss(next_remind_at: Option<i64>, interval_min: i64, now: i6
     (label, urgent)
 }
 
+fn days_from_civil(y: i64, m: u32, d: u32) -> Option<i64> {
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    let y = y - if m <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = if m > 2 { m as i64 - 3 } else { m as i64 + 9 };
+    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    let (cy, cm, cd) = civil_from_days(days);
+    if cy != (y + if m <= 2 { 1 } else { 0 }) || cm != m || cd != d {
+        return None;
+    }
+    Some(days)
+}
+
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (y + if m <= 2 { 1 } else { 0 }, m as u32, d as u32)
+}
+
+const LOCAL_TZ_OFFSET_SEC: i64 = 8 * 3600;
+
+fn end_of_local_day_ms(days_since_epoch: i64) -> i64 {
+    (days_since_epoch * 86_400 + 86_399 - LOCAL_TZ_OFFSET_SEC) * 1000
+}
+
+fn format_due_date_short(ms: i64) -> String {
+    let local_sec = ms.div_euclid(1000) + LOCAL_TZ_OFFSET_SEC;
+    let days = local_sec.div_euclid(86_400);
+    let (_, m, d) = civil_from_days(days);
+    format!("截止 {m}/{d}")
+}
+
+fn format_due_date_iso(ms: i64) -> String {
+    let local_sec = ms.div_euclid(1000) + LOCAL_TZ_OFFSET_SEC;
+    let days = local_sec.div_euclid(86_400);
+    let (y, m, d) = civil_from_days(days);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+fn parse_due_date_ms_with_now(raw: &str, now_ms_val: i64) -> Option<i64> {
+    let s = raw.trim().to_lowercase();
+    if s.is_empty() {
+        return None;
+    }
+    let today_days = (now_ms_val.div_euclid(1000) + LOCAL_TZ_OFFSET_SEC).div_euclid(86_400);
+    match s.as_str() {
+        "今天" | "today" => return Some(end_of_local_day_ms(today_days)),
+        "明天" | "tomorrow" => return Some(end_of_local_day_ms(today_days + 1)),
+        "后天" => return Some(end_of_local_day_ms(today_days + 2)),
+        _ => {}
+    }
+    if let Some(rest) = s
+        .strip_prefix('+')
+        .unwrap_or(&s)
+        .strip_suffix('d')
+        .or_else(|| s.strip_prefix('+').unwrap_or(&s).strip_suffix('天'))
+        && let Ok(n) = rest.trim().parse::<i64>()
+        && (0..=3650).contains(&n)
+    {
+        return Some(end_of_local_day_ms(today_days + n));
+    }
+    let norm = s.replace('/', "-");
+    let parts: Vec<&str> = norm.split('-').collect();
+    if parts.len() == 3 {
+        let y = parts[0].parse::<i64>().ok()?;
+        let m = parts[1].parse::<u32>().ok()?;
+        let d = parts[2].parse::<u32>().ok()?;
+        return days_from_civil(y, m, d).map(end_of_local_day_ms);
+    }
+    if parts.len() == 2 {
+        let (cur_y, _, _) = civil_from_days(today_days);
+        let m = parts[0].parse::<u32>().ok()?;
+        let d = parts[1].parse::<u32>().ok()?;
+        let target_days = days_from_civil(cur_y, m, d)?;
+        let adjusted = if target_days < today_days {
+            days_from_civil(cur_y + 1, m, d)?
+        } else {
+            target_days
+        };
+        return Some(end_of_local_day_ms(adjusted));
+    }
+    None
+}
+
+fn parse_due_date_ms(raw: &str) -> Option<i64> {
+    parse_due_date_ms_with_now(raw, now_ms())
+}
+
+fn quadrant_style(is_important: bool, is_urgent: bool, p: Palette) -> (&'static str, Hsla, Hsla) {
+    match (is_important, is_urgent) {
+        (true, true) => ("🔥 立刻干", p.hot_pink, rgb(0xffffff).into()),
+        (true, false) => ("🎯 稳步推", p.acid_lime, rgb(0x161614).into()),
+        (false, true) => ("⚡ 速清", p.electric_cyan, rgb(0x161614).into()),
+        (false, false) => ("🧊 佛系", p.surface, p.ink),
+    }
+}
+
 fn flat_btn(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -200,6 +310,17 @@ fn flat_btn(
     hover_bg: Hsla,
     border: Hsla,
 ) -> Stateful<Div> {
+    let pink: Hsla = rgb(0xff2d6b).into();
+    let lime: Hsla = rgb(0xc8ff00).into();
+    let cyan: Hsla = rgb(0x00d4ff).into();
+    let orange: Hsla = rgb(0xff8a00).into();
+    let hover_fg = if hover_bg == pink {
+        rgb(0xffffff).into()
+    } else if hover_bg == lime || hover_bg == cyan || hover_bg == orange {
+        rgb(0x161614).into()
+    } else {
+        fg
+    };
     div()
         .id(id)
         .cursor_pointer()
@@ -211,8 +332,28 @@ fn flat_btn(
         .border_color(border)
         .text_xs()
         .font_weight(FontWeight::MEDIUM)
-        .hover(move |s| s.bg(hover_bg))
+        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .child(label.into())
+}
+
+fn toggle_btn(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    active: bool,
+    inactive_bg: Hsla,
+    p: Palette,
+) -> Stateful<Div> {
+    let dark_chip: Hsla = rgb(0x161614).into();
+    let dark_hover: Hsla = rgb(0x2d2d28).into();
+    let active_border = if p.border != dark_chip { p.acid_lime } else { p.border };
+    flat_btn(
+        id,
+        label,
+        if active { dark_chip } else { inactive_bg },
+        if active { p.acid_lime } else { p.ink },
+        if active { dark_hover } else { p.hover_bg },
+        if active { active_border } else { p.border },
+    )
 }
 
 fn cta_btn(
@@ -440,6 +581,7 @@ fn open_admin_page(base_url: &str) {
 }
 
 struct FocusNoteApp {
+    app_icon: std::sync::Arc<Image>,
     base_url: String,
     todos: Vec<Todo>,
     memos: Vec<Memo>,
@@ -451,17 +593,19 @@ struct FocusNoteApp {
     pinned_top: bool,
     floating_hud: bool,
     mini_hud: bool,
-    selected_interval: i64,
-    selected_backoff: bool,
-    sprint: Option<(i64, String, i64)>,
+    selected_important: bool,
+    selected_urgent: bool,
     next_round_target: Option<(i64, String, i64)>,
     next_round_after_min: i64,
-    show_interval_picker: bool,
+    edit_target: Option<i64>,
+    edit_important: bool,
+    edit_urgent: bool,
     show_top_menu: bool,
-    expanded_todo_id: Option<i64>,
     expanded_memo_id: Option<i64>,
     todo_input: Entity<InputState>,
-    custom_interval_input: Entity<InputState>,
+    due_date_input: Entity<InputState>,
+    edit_title_input: Entity<InputState>,
+    edit_due_input: Entity<InputState>,
     next_round_note_input: Entity<InputState>,
     next_round_custom_input: Entity<InputState>,
     memo_input: Entity<TextareaState>,
@@ -478,13 +622,19 @@ impl FocusNoteApp {
         win_topmost::capture_main_window();
 
         let todo_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("眼下只盯 1~3 件… 回车钉住")
+            InputState::new(window, cx).placeholder("添加待办… 回车直接挂上")
         });
-        let custom_interval_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("自定义: 2h/2d/45m")
+        let due_date_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("截止: 明天 / 12-25")
+        });
+        let edit_title_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("待办标题")
+        });
+        let edit_due_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("留空清除 · 如 明天 / 2026-12-25")
         });
         let next_round_note_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("这回合做了啥 / 等谁回复？(可选)")
+            InputState::new(window, cx).placeholder("这一步做了啥 / 等谁回复？(可选)")
         });
         let next_round_custom_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("自定义: 4h/2d")
@@ -499,22 +649,27 @@ impl FocusNoteApp {
             }
         });
 
-        let s3 = cx.subscribe_in(
-            &custom_interval_input,
-            window,
-            |this, _, event: &InputEvent, _, cx| {
-                if let InputEvent::PressEnter { .. } = event {
-                    let raw = this.custom_interval_input.read(cx).value().to_string();
-                    if let Some(mins) = parse_custom_interval_min(&raw) {
-                        this.selected_interval = mins;
-                        this.status_msg = format!("提醒间隔已设为 {}", format_interval_short(mins));
-                    } else {
-                        this.status_msg = "格式示例: 45m / 2h / 3d".to_string();
-                    }
-                    cx.notify();
-                }
-            },
-        );
+        let s3 = cx.subscribe_in(&due_date_input, window, |this, _, event: &InputEvent, window, cx| {
+            if let InputEvent::PressEnter { shift: false, .. } = event {
+                this.submit_todo(window, cx);
+            } else {
+                cx.notify();
+            }
+        });
+
+        let s4 = cx.subscribe_in(&edit_title_input, window, |this, _, event: &InputEvent, window, cx| {
+            if let InputEvent::PressEnter { shift: false, .. } = event {
+                this.submit_edit_todo(window, cx);
+            }
+        });
+
+        let s5 = cx.subscribe_in(&edit_due_input, window, |this, _, event: &InputEvent, window, cx| {
+            if let InputEvent::PressEnter { shift: false, .. } = event {
+                this.submit_edit_todo(window, cx);
+            } else {
+                cx.notify();
+            }
+        });
 
         let s2 = cx.subscribe_in(&memo_input, window, |this, _, event: &InputEvent, window, cx| {
             if let InputEvent::PressEnter {
@@ -528,8 +683,13 @@ impl FocusNoteApp {
         let base_url = api::default_base_url();
         let sse_rx = api::spawn_sse_listener(base_url.clone());
         let tray_rx = win_tray::spawn_tray();
+        let app_icon = std::sync::Arc::new(Image::from_bytes(
+            ImageFormat::Png,
+            APP_ICON_PNG.to_vec(),
+        ));
 
         let mut app = Self {
+            app_icon,
             base_url,
             todos: Vec::new(),
             memos: Vec::new(),
@@ -541,17 +701,19 @@ impl FocusNoteApp {
             pinned_top: false,
             floating_hud: false,
             mini_hud: false,
-            selected_interval: 15,
-            selected_backoff: false,
-            sprint: None,
+            selected_important: false,
+            selected_urgent: true,
             next_round_target: None,
             next_round_after_min: 120,
-            show_interval_picker: false,
+            edit_target: None,
+            edit_important: false,
+            edit_urgent: true,
             show_top_menu: false,
-            expanded_todo_id: None,
             expanded_memo_id: None,
             todo_input,
-            custom_interval_input,
+            due_date_input,
+            edit_title_input,
+            edit_due_input,
             next_round_note_input,
             next_round_custom_input,
             memo_input,
@@ -559,7 +721,7 @@ impl FocusNoteApp {
             tray_rx,
             main_window: window.window_handle(),
             alert_popup: None,
-            _subs: vec![s1, s2, s3],
+            _subs: vec![s1, s2, s3, s4, s5],
         };
 
         app.refresh_all(cx);
@@ -625,15 +787,6 @@ impl FocusNoteApp {
                             win_topmost::play_alert_beep();
                             app.spawn_persistent_alert_tracked(rem, cx);
                             app.refresh_all(cx);
-                        }
-
-                        if let Some((_, _, end_ms)) = app.sprint
-                            && now_ms() >= end_ms
-                        {
-                            app.sprint = None;
-                            win_topmost::play_alert_beep();
-                            app.status_msg = "🎉 前 60 秒已突破！继续顺势干完".to_string();
-                            cx.notify();
                         }
 
                         if ticks.is_multiple_of(20) {
@@ -810,15 +963,25 @@ impl FocusNoteApp {
         if text.is_empty() {
             return;
         }
-        let custom_raw = self.custom_interval_input.read(cx).value().to_string();
-        if let Some(parsed) = parse_custom_interval_min(&custom_raw) {
-            self.selected_interval = parsed;
-        }
-        let interval = self.selected_interval;
-        let backoff = self.selected_backoff;
+        let due_raw = self.due_date_input.read(cx).value().trim().to_string();
+        let due_at = if due_raw.is_empty() {
+            None
+        } else {
+            match parse_due_date_ms(&due_raw) {
+                Some(ms) => Some(ms),
+                None => {
+                    self.status_msg = "截止日期格式示例: 明天 / 后天 / 3d / 12-25 / 2026-12-25".to_string();
+                    cx.notify();
+                    return;
+                }
+            }
+        };
+        let imp = self.selected_important;
+        let urg = if due_at.is_some() { true } else { self.selected_urgent };
         self.todo_input.update(cx, |s, cx| s.set_value("", window, cx));
-        self.run_action(cx, "已钉住 TODO", move |base| {
-            api::create_todo(&base, &text, interval, backoff)
+        self.due_date_input.update(cx, |s, cx| s.set_value("", window, cx));
+        self.run_action(cx, "已添加待办", move |base| {
+            api::create_todo(&base, &text, imp, urg, due_at)
         });
     }
 
@@ -856,20 +1019,18 @@ impl FocusNoteApp {
             self.pinned_top = applied || win_topmost::set_active_window_topmost(true);
             self.floating_hud = true;
             self.mini_hud = true;
-            self.expanded_todo_id = None;
             self.next_round_target = None;
             window.resize(size(px(368.), px(102.)));
-            self.status_msg = "Mini 极简条已开启".to_string();
+            self.status_msg = "浮窗化已开启".to_string();
         } else {
             self.mini_hud = !self.mini_hud;
             if self.mini_hud {
-                self.expanded_todo_id = None;
                 self.next_round_target = None;
                 window.resize(size(px(368.), px(102.)));
-                self.status_msg = "Mini 极简条已开启".to_string();
+                self.status_msg = "浮窗化已开启".to_string();
             } else {
                 window.resize(size(px(368.), px(268.)));
-                self.status_msg = "已切回悬浮 TODO 列表".to_string();
+                self.status_msg = "已切回悬浮待办列表".to_string();
             }
         }
         cx.notify();
@@ -896,19 +1057,28 @@ impl FocusNoteApp {
                     .items_center()
                     .gap_2()
                     .child(
-                        div()
-                            .w(px(9.))
-                            .h(px(9.))
-                            .bg(if self.api_online { p.acid_lime } else { p.hot_pink })
+                        img(self.app_icon.clone())
+                            .w(px(22.))
+                            .h(px(22.))
                             .border_1()
                             .border_color(p.border),
                     )
                     .child(
                         div()
-                            .text_xs()
-                            .font_weight(FontWeight::BLACK)
-                            .child(if self.floating_hud { "悬浮 TODO" } else { "fuck-adhd" }),
-                    ),
+                            .w(px(7.))
+                            .h(px(7.))
+                            .bg(if self.api_online { p.acid_lime } else { p.hot_pink })
+                            .border_1()
+                            .border_color(p.border),
+                    )
+                    .when(self.floating_hud, |d| {
+                        d.child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::BLACK)
+                                .child("悬浮 TODO"),
+                        )
+                    }),
             )
             .child(
                 div()
@@ -918,7 +1088,7 @@ impl FocusNoteApp {
                     .child(
                         flat_btn(
                             "btn-mini",
-                            if self.floating_hud && self.mini_hud { "列表" } else { "Mini" },
+                            if self.floating_hud && self.mini_hud { "列表" } else { "浮窗化" },
                             if self.floating_hud && self.mini_hud { p.acid_lime } else { p.surface },
                             if self.floating_hud && self.mini_hud { rgb(0x161614).into() } else { p.ink },
                             p.electric_cyan,
@@ -945,13 +1115,12 @@ impl FocusNoteApp {
                     )
                     .when(!self.floating_hud, |d| {
                         d.child(
-                            flat_btn(
+                            toggle_btn(
                                 "btn-top-menu",
                                 if self.show_top_menu { "⚙ 收起" } else { "⚙" },
-                                if self.show_top_menu { p.ink } else { p.surface },
-                                if self.show_top_menu { p.acid_lime } else { p.ink },
-                                p.hover_bg,
-                                p.border,
+                                self.show_top_menu,
+                                p.surface,
+                                p,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.show_top_menu = !this.show_top_menu;
@@ -975,82 +1144,272 @@ impl FocusNoteApp {
             )
     }
 
-    fn start_sprint(&mut self, id: i64, title: String, cx: &mut Context<Self>) {
-        self.sprint = Some((id, title, now_ms() + 60_000));
-        self.status_msg = "🚀 先干 60 秒已启动".to_string();
+    fn open_edit_todo(&mut self, todo: &Todo, window: &mut Window, cx: &mut Context<Self>) {
+        self.edit_target = Some(todo.id);
+        self.edit_important = todo.is_important;
+        self.edit_urgent = todo.is_urgent;
+        let title_val = todo.title.clone();
+        let due_val = todo
+            .due_at
+            .filter(|v| *v > 0)
+            .map(format_due_date_iso)
+            .unwrap_or_default();
+        self.edit_title_input
+            .update(cx, |s, cx| s.set_value(title_val, window, cx));
+        self.edit_due_input
+            .update(cx, |s, cx| s.set_value(due_val, window, cx));
         cx.notify();
     }
 
-    fn render_sprint_bar(&self, p: Palette, now: i64, cx: &mut Context<Self>) -> Option<Div> {
-        let (todo_id, title, end_ms) = self.sprint.as_ref()?;
-        let todo_id = *todo_id;
-        let remain_sec = ((*end_ms - now + 999) / 1000).max(0);
+    fn submit_edit_todo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(todo_id) = self.edit_target else {
+            return;
+        };
+        let title = self.edit_title_input.read(cx).value().trim().to_string();
+        if title.is_empty() {
+            self.status_msg = "待办标题不能为空".to_string();
+            cx.notify();
+            return;
+        }
+        let due_raw = self.edit_due_input.read(cx).value().trim().to_string();
+        let (due_at, clear_due_at) = if due_raw.is_empty() {
+            (None, true)
+        } else {
+            match parse_due_date_ms(&due_raw) {
+                Some(ms) => (Some(ms), false),
+                None => {
+                    self.status_msg = "截止日期格式示例: 明天 / 后天 / 3d / 12-25 / 2026-12-25".to_string();
+                    cx.notify();
+                    return;
+                }
+            }
+        };
+        let imp = self.edit_important;
+        let urg = if due_at.is_some() { true } else { self.edit_urgent };
+        self.edit_target = None;
+        self.edit_title_input.update(cx, |s, cx| s.set_value("", window, cx));
+        self.edit_due_input.update(cx, |s, cx| s.set_value("", window, cx));
+        self.run_action(cx, "已保存修改", move |base| {
+            api::update_todo(&base, todo_id, &title, imp, urg, due_at, clear_due_at)
+        });
+    }
+
+    fn render_edit_todo_modal(&self, p: Palette, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let todo_id = self.edit_target?;
+        let due_raw = self.edit_due_input.read(cx).value().to_string();
+        let has_due = parse_due_date_ms(&due_raw).is_some();
+        let eff_urgent = has_due || self.edit_urgent;
+        let (q_label, _, _) = quadrant_style(self.edit_important, eff_urgent, p);
+
         Some(
             div()
-                .h_flex()
+                .id("edit-modal-backdrop")
+                .absolute()
+                .inset_0()
+                .bg(hsla(0., 0., 0., 0.6))
+                .flex()
                 .items_center()
-                .justify_between()
-                .gap_2()
-                .bg(p.acid_lime)
-                .text_color(rgb(0x161614))
-                .border_2()
-                .border_color(p.border)
-                .px_2p5()
-                .py_1p5()
+                .justify_center()
+                .p_3()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.edit_target = None;
+                    cx.notify();
+                }))
                 .child(
                     div()
-                        .h_flex()
-                        .items_center()
-                        .gap_1p5()
-                        .flex_1()
-                        .min_w_0()
+                        .id("edit-modal-card")
+                        .v_flex()
+                        .w_full()
+                        .max_w(px(360.))
+                        .gap_2p5()
+                        .bg(p.surface)
+                        .border_2()
+                        .border_color(p.border)
+                        .shadow(vec![hard_shadow(p.border, 5.)])
+                        .p_3()
+                        .on_click(|_, _, cx| {
+                            cx.stop_propagation();
+                        })
                         .child(
                             div()
-                                .bg(rgb(0x161614))
-                                .text_color(p.acid_lime)
-                                .font_family(MONO_FONT)
-                                .px_1p5()
-                                .py_0p5()
-                                .text_xs()
-                                .font_weight(FontWeight::BLACK)
-                                .child(format!("00:{remain_sec:02}")),
+                                .h_flex()
+                                .items_center()
+                                .justify_between()
+                                .pb_1p5()
+                                .border_b_2()
+                                .border_color(p.border)
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::BLACK)
+                                        .child(format!("✎ 编辑待办 · {q_label}")),
+                                )
+                                .child(
+                                    flat_btn("edit-close", "✕", p.surface, p.ink, p.hot_pink, p.border)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.edit_target = None;
+                                            cx.notify();
+                                        })),
+                                ),
                         )
                         .child(
                             div()
-                                .text_xs()
-                                .font_weight(FontWeight::BOLD)
-                                .truncate()
-                                .child(format!("🚀 {title}")),
-                        ),
-                )
-                .child(
-                    div()
-                        .h_flex()
-                        .gap_1()
-                        .flex_shrink_0()
-                        .child(
-                            flat_btn(
-                                "sprint-done",
-                                "✓ 搞定",
-                                p.surface,
-                                p.ink,
-                                p.electric_cyan,
-                                p.border,
-                            )
-                            .font_weight(FontWeight::BOLD)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.sprint = None;
-                                this.run_action(cx, "已完成", move |base| {
-                                    api::complete_todo(&base, todo_id)
-                                });
-                            })),
+                                .v_flex()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(p.muted)
+                                        .child("标题"),
+                                )
+                                .child(
+                                    div()
+                                        .bg(p.surface)
+                                        .border_2()
+                                        .border_color(p.border)
+                                        .child(Input::new(&self.edit_title_input).appearance(false)),
+                                ),
                         )
                         .child(
-                            flat_btn("sprint-stop", "✕", p.surface, p.muted, p.hot_pink, p.border)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.sprint = None;
-                                    cx.notify();
-                                })),
+                            div()
+                                .h_flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_1p5()
+                                .child(
+                                    flat_btn(
+                                        "edit-imp",
+                                        "重要标记",
+                                        if self.edit_important { p.acid_lime } else { p.surface },
+                                        if self.edit_important { rgb(0x161614).into() } else { p.ink },
+                                        p.acid_lime,
+                                        p.border,
+                                    )
+                                    .font_weight(FontWeight::BOLD)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.edit_important = !this.edit_important;
+                                        cx.notify();
+                                    })),
+                                )
+                                .child(
+                                    flat_btn(
+                                        "edit-urg",
+                                        if has_due { "紧急(截止)" } else { "紧急标记" },
+                                        if eff_urgent { p.hot_pink } else { p.surface },
+                                        if eff_urgent { rgb(0xffffff).into() } else { p.ink },
+                                        p.hot_pink,
+                                        p.border,
+                                    )
+                                    .font_weight(FontWeight::BOLD)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let due_raw = this.edit_due_input.read(cx).value().to_string();
+                                        if parse_due_date_ms(&due_raw).is_some() {
+                                            this.status_msg = "带截止日期的待办自动视为紧急".to_string();
+                                        } else {
+                                            this.edit_urgent = !this.edit_urgent;
+                                        }
+                                        cx.notify();
+                                    })),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .v_flex()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(p.muted)
+                                        .child("截止日期（留空清除，带截止自动紧急）"),
+                                )
+                                .child(
+                                    div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .bg(p.surface)
+                                                .border_2()
+                                                .border_color(if has_due { p.hot_pink } else { p.border })
+                                                .child(Input::new(&self.edit_due_input).appearance(false)),
+                                        )
+                                        .when(!due_raw.trim().is_empty(), |d| {
+                                            d.child(
+                                                flat_btn(
+                                                    "edit-clear-due",
+                                                    "清除",
+                                                    p.slab,
+                                                    p.ink,
+                                                    p.hover_bg,
+                                                    p.border,
+                                                )
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.edit_due_input.update(cx, |s, cx| s.set_value("", window, cx));
+                                                    cx.notify();
+                                                })),
+                                            )
+                                        }),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .h_flex()
+                                .items_center()
+                                .justify_between()
+                                .pt_1p5()
+                                .border_t_1()
+                                .border_color(p.border)
+                                .child(
+                                    flat_btn(
+                                        "edit-delete",
+                                        "删除",
+                                        p.surface,
+                                        p.ink,
+                                        p.hot_pink,
+                                        p.border,
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.edit_target = None;
+                                        this.run_action(cx, "已删除", move |base| {
+                                            api::delete_todo(&base, todo_id)
+                                        });
+                                    })),
+                                )
+                                .child(
+                                    div()
+                                        .h_flex()
+                                        .gap_1p5()
+                                        .child(
+                                            flat_btn(
+                                                "edit-cancel",
+                                                "取消",
+                                                p.slab,
+                                                p.ink,
+                                                p.hover_bg,
+                                                p.border,
+                                            )
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.edit_target = None;
+                                                cx.notify();
+                                            })),
+                                        )
+                                        .child(
+                                            cta_btn(
+                                                "edit-save",
+                                                "保存",
+                                                p.acid_lime,
+                                                rgb(0x161614).into(),
+                                                p,
+                                            )
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.submit_edit_todo(window, cx);
+                                            })),
+                                        ),
+                                ),
                         ),
                 ),
         )
@@ -1074,12 +1433,12 @@ impl FocusNoteApp {
         self.next_round_note_input.update(cx, |s, cx| s.set_value("", window, cx));
         self.next_round_custom_input.update(cx, |s, cx| s.set_value("", window, cx));
         let msg = if after_min >= 60 {
-            format!("⏭ 已进入第 {} 回合（{}后提醒）", cur_round + 1, format_interval_short(after_min))
+            format!("⏭ 已进入第 {} 步（{}后提醒）", cur_round + 1, format_interval_short(after_min))
         } else {
-            format!("⏭ 已进入第 {} 回合", cur_round + 1)
+            format!("⏭ 已进入第 {} 步", cur_round + 1)
         };
         self.status_msg = msg;
-        self.run_action(cx, "已安排下一回合跟进", move |base| {
+        self.run_action(cx, "已安排下一步跟进", move |base| {
             api::next_round_todo(&base, todo_id, &note, after_min)
         });
     }
@@ -1110,7 +1469,7 @@ impl FocusNoteApp {
                                 .text_xs()
                                 .font_weight(FontWeight::BLACK)
                                 .truncate()
-                                .child(format!("⏭ R{cur_round} → R{}：{title}", cur_round + 1)),
+                                .child(format!("⏭ 第{cur_round}步 → 第{}步：{title}", cur_round + 1)),
                         )
                         .child(
                             flat_btn("nr-cancel", "✕", p.surface, p.muted, p.hot_pink, p.border)
@@ -1138,13 +1497,12 @@ impl FocusNoteApp {
                                 .into_iter()
                                 .map(|(mins, label)| {
                                     let active = custom_raw.trim().is_empty() && self.next_round_after_min == mins;
-                                    flat_btn(
+                                    toggle_btn(
                                         ("nr-chip", mins as u64),
                                         label,
-                                        if active { p.ink } else { p.slab },
-                                        if active { p.acid_lime } else { p.ink },
-                                        p.hover_bg,
-                                        p.border,
+                                        active,
+                                        p.slab,
+                                        p,
                                     )
                                     .font_family(MONO_FONT)
                                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -1171,7 +1529,7 @@ impl FocusNoteApp {
                         .child(
                             cta_btn(
                                 "nr-confirm",
-                                format!("⏭ 进入下回合（{}后提醒）", format_interval_short(effective_min)),
+                                format!("⏭ 进入下一步（{}后提醒）", format_interval_short(effective_min)),
                                 p.acid_lime,
                                 rgb(0x161614).into(),
                                 p,
@@ -1192,8 +1550,7 @@ impl FocusNoteApp {
             .p_2p5()
             .gap_2()
             .when(!self.mini_hud, |this| {
-                this.when_some(self.render_sprint_bar(p, now, cx), |this, bar| this.child(bar))
-                    .when_some(self.render_next_round_panel(p, cx), |this, nr| this.child(nr))
+                this.when_some(self.render_next_round_panel(p, cx), |this, nr| this.child(nr))
                     .child(
                         div()
                             .v_flex()
@@ -1201,215 +1558,182 @@ impl FocusNoteApp {
                             .min_h_0()
                             .gap_1p5()
                             .overflow_y_scrollbar()
-                    .when(self.todos.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .bg(p.surface)
-                                .border_1()
-                                .border_color(p.border)
-                                .p_2p5()
-                                .text_xs()
-                                .text_color(p.muted)
-                                .child("眼下清空了 · 在下方写条新 TODO 钉住"),
-                        )
-                    })
-                    .children(self.todos.iter().take(4).map(|t| {
-                        let id = t.id;
-                        let is_expanded = self.expanded_todo_id == Some(id);
-                        let (cd_text, urgent) =
-                            format_countdown_mmss(t.next_remind_at, t.remind_interval_min, now);
-                        div()
-                            .v_flex()
-                            .gap_1p5()
-                            .bg(p.surface)
-                            .border_2()
-                            .border_color(if urgent { p.hot_pink } else { p.border })
-                            .px_2p5()
-                            .py_1p5()
-                            .child(
+                            .when(self.todos.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .bg(p.surface)
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .p_2p5()
+                                        .text_xs()
+                                        .text_color(p.muted)
+                                        .child("眼下清空了 · 在下方添加待办"),
+                                )
+                            })
+                            .children(self.todos.iter().take(4).map(|t| {
+                                let id = t.id;
+                                let (q_label, q_bg, q_fg) =
+                                    quadrant_style(t.is_important, t.is_urgent, p);
+                                let (cd_text, urgent) =
+                                    format_countdown_mmss(t.next_remind_at, t.remind_interval_min, now);
+                                let due_opt = t.due_at.filter(|v| *v > 0);
+                                let nr_title = t.title.clone();
+                                let nr_round = t.round;
+                                let edit_todo_hud = t.clone();
                                 div()
-                                    .h_flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .gap_2()
+                                    .v_flex()
+                                    .gap_1p5()
+                                    .bg(p.surface)
+                                    .border_2()
+                                    .border_color(if urgent || (t.is_important && t.is_urgent) { p.hot_pink } else { p.border })
+                                    .px_2p5()
+                                    .py_1p5()
                                     .child(
                                         div()
-                                            .v_flex()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .gap_0p5()
+                                            .h_flex()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap_2()
                                             .child(
                                                 div()
-                                                    .h_flex()
-                                                    .items_center()
-                                                    .gap_1()
-                                                    .when(t.round > 1, |d| {
+                                                    .id(("hud-edit", id as u64))
+                                                    .cursor_pointer()
+                                                    .v_flex()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .gap_0p5()
+                                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                                        this.open_edit_todo(&edit_todo_hud, window, cx);
+                                                    }))
+                                                    .child(
+                                                        div()
+                                                            .h_flex()
+                                                            .items_center()
+                                                            .gap_1()
+                                                            .child(
+                                                                div()
+                                                                    .bg(q_bg)
+                                                                    .text_color(q_fg)
+                                                                    .border_1()
+                                                                    .border_color(p.border)
+                                                                    .px_1()
+                                                                    .text_xs()
+                                                                    .font_weight(FontWeight::BOLD)
+                                                                    .child(q_label),
+                                                            )
+                                                            .when_some(due_opt, |d, due_ms| {
+                                                                d.child(
+                                                                    div()
+                                                                        .font_family(MONO_FONT)
+                                                                        .bg(if due_ms < now { p.hot_pink } else { p.tangerine })
+                                                                        .text_color(if due_ms < now { rgb(0xffffff) } else { rgb(0x161614) })
+                                                                        .border_1()
+                                                                        .border_color(p.border)
+                                                                        .px_1()
+                                                                        .text_xs()
+                                                                        .font_weight(FontWeight::BOLD)
+                                                                        .child(format!("⏰ {}", format_due_date_short(due_ms))),
+                                                                )
+                                                            })
+                                                            .when(t.round > 1, |d| {
+                                                                d.child(
+                                                                    div()
+                                                                        .font_family(MONO_FONT)
+                                                                        .bg(p.electric_cyan)
+                                                                        .text_color(rgb(0x161614))
+                                                                        .border_1()
+                                                                        .border_color(p.border)
+                                                                        .px_1()
+                                                                        .text_xs()
+                                                                        .font_weight(FontWeight::BOLD)
+                                                                        .child(format!("第{}步", t.round)),
+                                                                )
+                                                            })
+                                                            .child(
+                                                                div()
+                                                                    .text_sm()
+                                                                    .font_weight(FontWeight::BOLD)
+                                                                    .truncate()
+                                                                    .flex_1()
+                                                                    .min_w_0()
+                                                                    .child(t.title.clone()),
+                                                            ),
+                                                    )
+                                                    .when(!t.stage_note.is_empty(), |d| {
                                                         d.child(
                                                             div()
-                                                                .font_family(MONO_FONT)
-                                                                .bg(p.electric_cyan)
-                                                                .text_color(rgb(0x161614))
-                                                                .border_1()
-                                                                .border_color(p.border)
-                                                                .px_1()
                                                                 .text_xs()
-                                                                .font_weight(FontWeight::BOLD)
-                                                                .child(format!("R{}", t.round)),
+                                                                .text_color(p.muted)
+                                                                .truncate()
+                                                                .child(format!("↪ {}", t.stage_note)),
                                                         )
                                                     })
                                                     .child(
                                                         div()
-                                                            .text_sm()
-                                                            .font_weight(FontWeight::BOLD)
-                                                            .truncate()
-                                                            .flex_1()
-                                                            .min_w_0()
-                                                            .child(t.title.clone()),
+                                                            .h_flex()
+                                                            .items_center()
+                                                            .gap_1p5()
+                                                            .child(
+                                                                div()
+                                                                    .font_family(MONO_FONT)
+                                                                    .text_xs()
+                                                                    .font_weight(FontWeight::BOLD)
+                                                                    .text_color(if urgent { p.hot_pink } else { p.muted })
+                                                                    .child(cd_text),
+                                                            )
+                                                            .when(t.remind_count > 0, |d| {
+                                                                d.child(
+                                                                    div()
+                                                                        .font_family(MONO_FONT)
+                                                                        .bg(p.hot_pink)
+                                                                        .text_color(rgb(0xffffff))
+                                                                        .border_1()
+                                                                        .border_color(p.border)
+                                                                        .px_1()
+                                                                        .text_xs()
+                                                                        .font_weight(FontWeight::BOLD)
+                                                                        .child(format!("🔥×{}", t.remind_count)),
+                                                                )
+                                                            }),
                                                     ),
                                             )
-                                            .when(!t.stage_note.is_empty(), |d| {
-                                                d.child(
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(p.muted)
-                                                        .truncate()
-                                                        .child(format!("↪ {}", t.stage_note)),
-                                                )
-                                            })
                                             .child(
                                                 div()
                                                     .h_flex()
-                                                    .items_center()
-                                                    .gap_1p5()
+                                                    .gap_1()
+                                                    .flex_shrink_0()
                                                     .child(
-                                                        div()
-                                                            .font_family(MONO_FONT)
-                                                            .text_xs()
-                                                            .font_weight(FontWeight::BOLD)
-                                                            .text_color(if urgent { p.hot_pink } else { p.muted })
-                                                            .child(cd_text),
-                                                    )
-                                                    .when(t.remind_count > 0, |d| {
-                                                        d.child(
-                                                            div()
-                                                                .font_family(MONO_FONT)
-                                                                .bg(p.hot_pink)
-                                                                .text_color(rgb(0xffffff))
-                                                                .border_1()
-                                                                .border_color(p.border)
-                                                                .px_1()
-                                                                .text_xs()
-                                                                .font_weight(FontWeight::BOLD)
-                                                                .child(format!("🔥×{}", t.remind_count)),
+                                                        flat_btn(
+                                                            ("hud-done", id as u64),
+                                                            "✓",
+                                                            p.acid_lime,
+                                                            rgb(0x161614).into(),
+                                                            p.electric_cyan,
+                                                            p.border,
                                                         )
-                                                    }),
+                                                        .font_weight(FontWeight::BOLD)
+                                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                                            this.run_action(cx, "已完成", move |base| {
+                                                                api::complete_todo(&base, id)
+                                                            });
+                                                        })),
+                                                    )
+                                                    .child(
+                                                        flat_btn(
+                                                            ("hud-nr", id as u64),
+                                                            "下一步",
+                                                            p.surface,
+                                                            p.ink,
+                                                            p.electric_cyan,
+                                                            p.border,
+                                                        )
+                                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                                            this.open_next_round(id, nr_title.clone(), nr_round, window, cx);
+                                                        })),
+                                                    ),
                                             ),
                                     )
-                                    .child(
-                                        div()
-                                            .h_flex()
-                                            .gap_1()
-                                            .flex_shrink_0()
-                                            .child(
-                                                flat_btn(
-                                                    ("hud-done", id as u64),
-                                                    "✓",
-                                                    p.acid_lime,
-                                                    rgb(0x161614).into(),
-                                                    p.electric_cyan,
-                                                    p.border,
-                                                )
-                                                .font_weight(FontWeight::BOLD)
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.expanded_todo_id = None;
-                                                    this.run_action(cx, "已完成", move |base| {
-                                                        api::complete_todo(&base, id)
-                                                    });
-                                                })),
-                                            )
-                                            .child(
-                                                flat_btn(
-                                                    ("hud-more", id as u64),
-                                                    "⋯",
-                                                    if is_expanded { p.ink } else { p.surface },
-                                                    if is_expanded { p.acid_lime } else { p.ink },
-                                                    p.hover_bg,
-                                                    p.border,
-                                                )
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.expanded_todo_id = if this.expanded_todo_id == Some(id) {
-                                                        None
-                                                    } else {
-                                                        Some(id)
-                                                    };
-                                                    cx.notify();
-                                                })),
-                                            ),
-                                    ),
-                            )
-                            .when(is_expanded, |d| {
-                                d.child(
-                                    div()
-                                        .h_flex()
-                                        .gap_1()
-                                        .pt_1()
-                                        .border_t_1()
-                                        .border_color(p.border)
-                                        .child(
-                                            flat_btn(
-                                                ("hud-nr", id as u64),
-                                                "下回合",
-                                                p.slab,
-                                                p.ink,
-                                                p.electric_cyan,
-                                                p.border,
-                                            )
-                                            .on_click(cx.listener({
-                                                let nr_title = t.title.clone();
-                                                let nr_round = t.round;
-                                                move |this, _, window, cx| {
-                                                    this.expanded_todo_id = None;
-                                                    this.open_next_round(id, nr_title.clone(), nr_round, window, cx);
-                                                }
-                                            })),
-                                        )
-                                        .child(
-                                            flat_btn(
-                                                ("hud-60s", id as u64),
-                                                "先干 60s",
-                                                p.electric_cyan,
-                                                rgb(0x161614).into(),
-                                                p.acid_lime,
-                                                p.border,
-                                            )
-                                            .font_weight(FontWeight::BOLD)
-                                            .on_click(cx.listener({
-                                                let sprint_title = t.title.clone();
-                                                move |this, _, _, cx| {
-                                                    this.expanded_todo_id = None;
-                                                    this.start_sprint(id, sprint_title.clone(), cx);
-                                                }
-                                            })),
-                                        )
-                                        .child(
-                                            flat_btn(
-                                                ("hud-snz", id as u64),
-                                                "+15m",
-                                                p.surface,
-                                                p.ink,
-                                                p.hover_bg,
-                                                p.border,
-                                            )
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.expanded_todo_id = None;
-                                                this.run_action(cx, "+15M", move |base| {
-                                                    api::snooze_todo(&base, id, 15)
-                                                });
-                                            })),
-                                        ),
-                                )
-                            })
-                    })),
+                            })),
                     )
             })
             .child(
@@ -1428,7 +1752,7 @@ impl FocusNoteApp {
                     .child(
                         cta_btn(
                             "hud-add",
-                            "钉住",
+                            "添加待办",
                             p.acid_lime,
                             rgb(0x161614).into(),
                             p,
@@ -1463,7 +1787,7 @@ impl FocusNoteApp {
                 } else if self.email_armed {
                     "🔥 邮箱已开（点去配置）"
                 } else {
-                    "🔥 配钉钉/邮箱轰炸 ↗"
+                    "🔥 配钉钉/邮件提醒 ↗"
                 };
                 this.child(
                     div()
@@ -1537,7 +1861,6 @@ impl FocusNoteApp {
                         ),
                 )
             })
-            .when_some(self.render_sprint_bar(p, now, cx), |this, bar| this.child(bar))
             .when_some(self.render_next_round_panel(p, cx), |this, nr| this.child(nr))
             .when_some(overdue_todo, |this, due| {
                 let due_id = due.id;
@@ -1680,7 +2003,7 @@ impl FocusNoteApp {
                                     .child(
                                         cta_btn(
                                             "btn-add-todo",
-                                            "添加",
+                                            "添加待办",
                                             p.acid_lime,
                                             rgb(0x161614).into(),
                                             p,
@@ -1690,114 +2013,75 @@ impl FocusNoteApp {
                                         })),
                                     ),
                             )
-                            .child(
+                            .child({
+                                let due_raw = self.due_date_input.read(cx).value().to_string();
+                                let has_due = parse_due_date_ms(&due_raw).is_some();
+                                let eff_urgent = has_due || self.selected_urgent;
+                                let (draft_q_label, _, _) =
+                                    quadrant_style(self.selected_important, eff_urgent, p);
                                 div()
                                     .h_flex()
+                                    .flex_wrap()
                                     .items_center()
                                     .justify_between()
+                                    .gap_1p5()
                                     .child(
-                                        flat_btn(
-                                            "btn-toggle-interval",
-                                            format!(
-                                                "{} {}",
-                                                if self.selected_interval <= 0 {
-                                                    "提醒：不提醒".to_string()
-                                                } else if self.selected_backoff {
-                                                    format!(
-                                                        "提醒：每 {} · 退避",
-                                                        format_interval_short(self.selected_interval)
-                                                    )
-                                                } else {
-                                                    format!(
-                                                        "提醒：每 {}",
-                                                        format_interval_short(self.selected_interval)
-                                                    )
-                                                },
-                                                if self.show_interval_picker { "▴" } else { "▾" }
+                                        div()
+                                            .h_flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(
+                                                flat_btn(
+                                                    "btn-draft-imp",
+                                                    "重要标记",
+                                                    if self.selected_important { p.acid_lime } else { p.surface },
+                                                    if self.selected_important { rgb(0x161614).into() } else { p.ink },
+                                                    p.acid_lime,
+                                                    p.border,
+                                                )
+                                                .font_weight(FontWeight::BOLD)
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.selected_important = !this.selected_important;
+                                                    cx.notify();
+                                                })),
+                                            )
+                                            .child(
+                                                flat_btn(
+                                                    "btn-draft-urg",
+                                                    if has_due { "紧急(截止)" } else { "紧急标记" },
+                                                    if eff_urgent { p.hot_pink } else { p.surface },
+                                                    if eff_urgent { rgb(0xffffff).into() } else { p.ink },
+                                                    p.hot_pink,
+                                                    p.border,
+                                                )
+                                                .font_weight(FontWeight::BOLD)
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    let due_raw = this.due_date_input.read(cx).value().to_string();
+                                                    if parse_due_date_ms(&due_raw).is_some() {
+                                                        this.status_msg = "带截止日期的待办自动视为紧急".to_string();
+                                                    } else {
+                                                        this.selected_urgent = !this.selected_urgent;
+                                                    }
+                                                    cx.notify();
+                                                })),
+                                            )
+                                            .child(
+                                                div()
+                                                    .w(px(142.))
+                                                    .bg(p.surface)
+                                                    .border_1()
+                                                    .border_color(if has_due { p.hot_pink } else { p.border })
+                                                    .child(Input::new(&self.due_date_input).appearance(false)),
                                             ),
-                                            p.slab,
-                                            p.ink,
-                                            p.hover_bg,
-                                            p.border,
-                                        )
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.show_interval_picker = !this.show_interval_picker;
-                                            cx.notify();
-                                        })),
                                     )
                                     .child(
                                         div()
-                                            .font_family(MONO_FONT)
                                             .text_xs()
-                                            .text_color(p.muted)
-                                            .child("回车直接钉住"),
-                                    ),
-                            )
-                            .when(self.show_interval_picker, |d| {
-                                d.child(
-                                    div()
-                                        .h_flex()
-                                        .flex_wrap()
-                                        .gap_1p5()
-                                        .items_center()
-                                        .bg(p.slab)
-                                        .border_1()
-                                        .border_color(p.border)
-                                        .p_2()
-                                        .children(
-                                            [
-                                                (15, "15M"),
-                                                (60, "1H"),
-                                                (360, "6H"),
-                                                (1440, "1D"),
-                                                (4320, "3D"),
-                                                (0, "不提醒"),
-                                            ]
-                                            .into_iter()
-                                            .map(|(mins, label)| {
-                                                let active = self.selected_interval == mins;
-                                                flat_btn(
-                                                    ("chip", mins as u64),
-                                                    label,
-                                                    if active { p.ink } else { p.surface },
-                                                    if active { p.acid_lime } else { p.ink },
-                                                    p.hover_bg,
-                                                    p.border,
-                                                )
-                                                .font_family(MONO_FONT)
-                                                .on_click(cx.listener(move |this, _, window, cx| {
-                                                    this.selected_interval = mins;
-                                                    this.show_interval_picker = false;
-                                                    this.custom_interval_input
-                                                        .update(cx, |s, cx| s.set_value("", window, cx));
-                                                    cx.notify();
-                                                }))
-                                            }),
-                                        )
-                                        .child(
-                                            div()
-                                                .w(px(136.))
-                                                .bg(p.surface)
-                                                .border_1()
-                                                .border_color(p.border)
-                                                .child(Input::new(&self.custom_interval_input).appearance(false)),
-                                        )
-                                        .child(
-                                            flat_btn(
-                                                "btn-toggle-backoff",
-                                                if self.selected_backoff { "指数退避：开" } else { "指数退避：关" },
-                                                if self.selected_backoff { p.electric_cyan } else { p.surface },
-                                                if self.selected_backoff { rgb(0x161614).into() } else { p.ink },
-                                                p.acid_lime,
-                                                p.border,
-                                            )
                                             .font_weight(FontWeight::BOLD)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.selected_backoff = !this.selected_backoff;
-                                                cx.notify();
-                                            })),
-                                        ),
-                                )
+                                            .text_color(p.muted)
+                                            .child(draft_q_label),
+                                    )
                             })
                             .child(
                                 div()
@@ -1817,24 +2101,62 @@ impl FocusNoteApp {
                                     })
                                     .children(self.todos.iter().map(|t| {
                                         let id = t.id;
-                                        let is_expanded = self.expanded_todo_id == Some(id);
+                                        let (q_label, q_bg, q_fg) =
+                                            quadrant_style(t.is_important, t.is_urgent, p);
                                         let (cd_text, urgent) = format_countdown_mmss(
                                             t.next_remind_at,
                                             t.remind_interval_min,
                                             now,
                                         );
+                                        let due_opt = t.due_at.filter(|v| *v > 0);
+                                        let nr_title = t.title.clone();
+                                        let nr_round = t.round;
+                                        let edit_todo_ws = t.clone();
                                         div()
                                             .v_flex()
                                             .gap_1p5()
                                             .bg(p.slab)
                                             .border_1()
-                                            .border_color(if urgent { p.hot_pink } else { p.border })
+                                            .border_color(if urgent || (t.is_important && t.is_urgent) { p.hot_pink } else { p.border })
                                             .p_2p5()
                                             .child(
                                                 div()
+                                                    .id(("todo-edit", id as u64))
+                                                    .cursor_pointer()
                                                     .h_flex()
+                                                    .flex_wrap()
                                                     .items_center()
                                                     .gap_1p5()
+                                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                                        this.open_edit_todo(&edit_todo_ws, window, cx);
+                                                    }))
+                                                    .child(
+                                                        div()
+                                                            .bg(q_bg)
+                                                            .text_color(q_fg)
+                                                            .border_1()
+                                                            .border_color(p.border)
+                                                            .px_1p5()
+                                                            .py_0p5()
+                                                            .text_xs()
+                                                            .font_weight(FontWeight::BOLD)
+                                                            .child(q_label),
+                                                    )
+                                                    .when_some(due_opt, |d, due_ms| {
+                                                        d.child(
+                                                            div()
+                                                                .font_family(MONO_FONT)
+                                                                .bg(if due_ms < now { p.hot_pink } else { p.tangerine })
+                                                                .text_color(if due_ms < now { rgb(0xffffff) } else { rgb(0x161614) })
+                                                                .border_1()
+                                                                .border_color(p.border)
+                                                                .px_1p5()
+                                                                .py_0p5()
+                                                                .text_xs()
+                                                                .font_weight(FontWeight::BOLD)
+                                                                .child(format!("⏰ {}", format_due_date_short(due_ms))),
+                                                        )
+                                                    })
                                                     .when(t.round > 1, |d| {
                                                         d.child(
                                                             div()
@@ -1847,7 +2169,7 @@ impl FocusNoteApp {
                                                                 .py_0p5()
                                                                 .text_xs()
                                                                 .font_weight(FontWeight::BOLD)
-                                                                .child(format!("R{}", t.round)),
+                                                                .child(format!("第{}步", t.round)),
                                                         )
                                                     })
                                                     .child(
@@ -1862,7 +2184,7 @@ impl FocusNoteApp {
                                                     div()
                                                         .text_xs()
                                                         .text_color(p.muted)
-                                                        .child(format!("↪ 上回合：{}", t.stage_note)),
+                                                        .child(format!("↪ 上一步：{}", t.stage_note)),
                                                 )
                                             })
                                             .child(
@@ -1940,7 +2262,6 @@ impl FocusNoteApp {
                                                                 )
                                                                 .font_weight(FontWeight::BOLD)
                                                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                                                    this.expanded_todo_id = None;
                                                                     this.run_action(cx, "已完成", move |base| {
                                                                         api::complete_todo(&base, id)
                                                                     });
@@ -1949,183 +2270,18 @@ impl FocusNoteApp {
                                                             .child(
                                                                 flat_btn(
                                                                     ("todo-nr", id as u64),
-                                                                    "下回合",
+                                                                    "下一步",
                                                                     p.surface,
                                                                     p.ink,
                                                                     p.electric_cyan,
                                                                     p.border,
                                                                 )
-                                                                .on_click(cx.listener({
-                                                                    let nr_title = t.title.clone();
-                                                                    let nr_round = t.round;
-                                                                    move |this, _, window, cx| {
-                                                                        this.expanded_todo_id = None;
-                                                                        this.open_next_round(id, nr_title.clone(), nr_round, window, cx);
-                                                                    }
-                                                                })),
-                                                            )
-                                                            .child(
-                                                                flat_btn(
-                                                                    ("todo-more", id as u64),
-                                                                    "⋯",
-                                                                    if is_expanded { p.ink } else { p.surface },
-                                                                    if is_expanded { p.acid_lime } else { p.ink },
-                                                                    p.hover_bg,
-                                                                    p.border,
-                                                                )
-                                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                                    this.expanded_todo_id = if this.expanded_todo_id == Some(id) {
-                                                                        None
-                                                                    } else {
-                                                                        Some(id)
-                                                                    };
-                                                                    cx.notify();
+                                                                .on_click(cx.listener(move |this, _, window, cx| {
+                                                                    this.open_next_round(id, nr_title.clone(), nr_round, window, cx);
                                                                 })),
                                                             ),
                                                     ),
                                             )
-                                            .when(is_expanded, |d| {
-                                                let cur_interval = t.remind_interval_min;
-                                                let cur_backoff = t.backoff_enabled;
-                                                d.child(
-                                                    div()
-                                                        .v_flex()
-                                                        .gap_1p5()
-                                                        .pt_1p5()
-                                                        .border_t_1()
-                                                        .border_color(p.border)
-                                                        .child(
-                                                            div()
-                                                                .h_flex()
-                                                                .flex_wrap()
-                                                                .gap_1()
-                                                                .child(
-                                                                    flat_btn(
-                                                                        ("todo-60s", id as u64),
-                                                                        "先干 60 秒",
-                                                                        p.electric_cyan,
-                                                                        rgb(0x161614).into(),
-                                                                        p.acid_lime,
-                                                                        p.border,
-                                                                    )
-                                                                    .font_weight(FontWeight::BOLD)
-                                                                    .on_click(cx.listener({
-                                                                        let sprint_title = t.title.clone();
-                                                                        move |this, _, _, cx| {
-                                                                            this.expanded_todo_id = None;
-                                                                            this.start_sprint(id, sprint_title.clone(), cx);
-                                                                        }
-                                                                    })),
-                                                                )
-                                                                .child(
-                                                                    flat_btn(
-                                                                        ("todo-snz", id as u64),
-                                                                        "延后 15m",
-                                                                        p.surface,
-                                                                        p.ink,
-                                                                        p.hover_bg,
-                                                                        p.border,
-                                                                    )
-                                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                                        this.expanded_todo_id = None;
-                                                                        this.run_action(cx, "已延后 15M", move |base| {
-                                                                            api::snooze_todo(&base, id, 15)
-                                                                        });
-                                                                    })),
-                                                                )
-                                                                .child(
-                                                                    flat_btn(
-                                                                        ("todo-poke", id as u64),
-                                                                        "立即轰炸",
-                                                                        p.surface,
-                                                                        p.ink,
-                                                                        p.tangerine,
-                                                                        p.border,
-                                                                    )
-                                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                                        this.expanded_todo_id = None;
-                                                                        this.run_action(cx, "🔥 已触发 Lv.3 立即轰炸", move |base| {
-                                                                            api::bomb_todo(&base, id)
-                                                                        });
-                                                                    })),
-                                                                )
-                                                                .child(
-                                                                    flat_btn(
-                                                                        ("todo-del", id as u64),
-                                                                        "删除",
-                                                                        p.surface,
-                                                                        p.muted,
-                                                                        p.hot_pink,
-                                                                        p.border,
-                                                                    )
-                                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                                        this.expanded_todo_id = None;
-                                                                        this.run_action(cx, "已删除", move |base| {
-                                                                            api::delete_todo(&base, id)
-                                                                        });
-                                                                    })),
-                                                                ),
-                                                        )
-                                                        .child(
-                                                            div()
-                                                                .h_flex()
-                                                                .flex_wrap()
-                                                                .items_center()
-                                                                .gap_1()
-                                                                .child(
-                                                                    div()
-                                                                        .text_xs()
-                                                                        .text_color(p.muted)
-                                                                        .child("调周期:"),
-                                                                )
-                                                                .children(
-                                                                    [
-                                                                        (15, "15M"),
-                                                                        (60, "1H"),
-                                                                        (360, "6H"),
-                                                                        (1440, "1D"),
-                                                                        (4320, "3D"),
-                                                                        (0, "不提醒"),
-                                                                    ]
-                                                                    .into_iter()
-                                                                    .map(|(mins, label)| {
-                                                                        let active = cur_interval == mins;
-                                                                        flat_btn(
-                                                                            ("todo-iv", (id as u64) * 10000 + (mins as u64)),
-                                                                            label,
-                                                                            if active { p.ink } else { p.surface },
-                                                                            if active { p.acid_lime } else { p.ink },
-                                                                            p.hover_bg,
-                                                                            p.border,
-                                                                        )
-                                                                        .font_family(MONO_FONT)
-                                                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                                                            this.run_action(cx, "已更新提醒周期", move |base| {
-                                                                                api::update_todo_schedule(&base, id, Some(mins), None)
-                                                                            });
-                                                                        }))
-                                                                    }),
-                                                                )
-                                                                .child(
-                                                                    flat_btn(
-                                                                        ("todo-bo", id as u64),
-                                                                        if cur_backoff { "指数退避：开" } else { "指数退避：关" },
-                                                                        if cur_backoff { p.electric_cyan } else { p.surface },
-                                                                        if cur_backoff { rgb(0x161614).into() } else { p.ink },
-                                                                        p.acid_lime,
-                                                                        p.border,
-                                                                    )
-                                                                    .font_weight(FontWeight::BOLD)
-                                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                                        let next_bo = !cur_backoff;
-                                                                        this.run_action(cx, "已切换指数退避", move |base| {
-                                                                            api::update_todo_schedule(&base, id, None, Some(next_bo))
-                                                                        });
-                                                                    })),
-                                                                ),
-                                                        ),
-                                                )
-                                            })
                                     })),
                             ),
                     )
@@ -2234,13 +2390,12 @@ impl FocusNoteApp {
                                                             .child(m.content.clone()),
                                                     )
                                                     .child(
-                                                        flat_btn(
+                                                        toggle_btn(
                                                             ("memo-more", id as u64),
                                                             "⋯",
-                                                            if is_memo_expanded { p.ink } else { p.surface },
-                                                            if is_memo_expanded { p.acid_lime } else { p.ink },
-                                                            p.hover_bg,
-                                                            p.border,
+                                                            is_memo_expanded,
+                                                            p.surface,
+                                                            p,
                                                         )
                                                         .on_click(cx.listener(move |this, _, _, cx| {
                                                             this.expanded_memo_id = if this.expanded_memo_id == Some(id) {
@@ -2355,7 +2510,7 @@ impl FocusNoteApp {
                                                                 ("memo-del", id as u64),
                                                                 "删除",
                                                                 p.surface,
-                                                                p.muted,
+                                                                p.ink,
                                                                 p.hot_pink,
                                                                 p.border,
                                                             )
@@ -2402,6 +2557,7 @@ impl Render for FocusNoteApp {
         let now = now_ms();
 
         div()
+            .relative()
             .v_flex()
             .size_full()
             .font_family(UI_FONT)
@@ -2416,6 +2572,9 @@ impl Render for FocusNoteApp {
             .when(!self.floating_hud, |this| {
                 this.child(self.render_full_workspace(p, now, cx))
             })
+            .when_some(self.render_edit_todo_modal(p, cx), |this, modal| {
+                this.child(modal)
+            })
     }
 }
 
@@ -2424,13 +2583,15 @@ fn main() {
         .with_assets(gpui_kit::assets::Assets)
         .run(|cx| {
             gpui_kit::init(cx);
+            let mut titlebar = TitleBar::title_bar_options();
+            titlebar.title = Some("fuck-adhd".into());
             let opts = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(
                     None,
                     size(px(480.), px(760.)),
                     cx,
                 )),
-                titlebar: Some(TitleBar::title_bar_options()),
+                titlebar: Some(titlebar),
                 ..Default::default()
             };
             gpui_kit::open_window(opts, cx, |window, cx| {
@@ -2442,7 +2603,27 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_interval_short, parse_custom_interval_min};
+    use super::{format_due_date_short, format_interval_short, parse_custom_interval_min, parse_due_date_ms_with_now};
+
+    #[test]
+    fn test_parse_due_date_ms() {
+        // 2026-12-20 12:00:00 UTC+8
+        let now = (super::days_from_civil(2026, 12, 20).unwrap() * 86_400 + 4 * 3600) * 1000;
+        let today = parse_due_date_ms_with_now("今天", now).unwrap();
+        assert_eq!(format_due_date_short(today), "截止 12/20");
+        let tmr = parse_due_date_ms_with_now("明天", now).unwrap();
+        assert_eq!(format_due_date_short(tmr), "截止 12/21");
+        let plus3 = parse_due_date_ms_with_now("+3d", now).unwrap();
+        assert_eq!(format_due_date_short(plus3), "截止 12/23");
+        let md = parse_due_date_ms_with_now("12-25", now).unwrap();
+        assert_eq!(format_due_date_short(md), "截止 12/25");
+        let wrap = parse_due_date_ms_with_now("1/5", now).unwrap();
+        assert_eq!(format_due_date_short(wrap), "截止 1/5");
+        let full = parse_due_date_ms_with_now("2027-02-28", now).unwrap();
+        assert_eq!(format_due_date_short(full), "截止 2/28");
+        assert!(parse_due_date_ms_with_now("2026-02-30", now).is_none());
+        assert!(parse_due_date_ms_with_now("", now).is_none());
+    }
 
     #[test]
     fn test_parse_custom_interval_min() {

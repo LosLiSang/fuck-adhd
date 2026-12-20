@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"strings"
 	"time"
@@ -30,6 +31,17 @@ var (
 	emailBurstDelay = 1500 * time.Millisecond
 )
 
+func parseSMTPAddress(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if addr, err := mail.ParseAddress(trimmed); err == nil && addr.Address != "" {
+		return addr.Address
+	}
+	return strings.Trim(trimmed, "<>")
+}
+
 func parseRecipients(raw string) []string {
 	fields := strings.FieldsFunc(raw, func(r rune) bool {
 		return r == ',' || r == ';' || r == ' ' || r == '\n' || r == '\t'
@@ -47,7 +59,7 @@ func parseRecipients(raw string) []string {
 func escalationBadge(level int) (label string, bg string) {
 	switch {
 	case level >= 3:
-		return "LV.3 🔥 ADHD 轰炸模式", "#FF2D6B"
+		return "LV.3 🔥 紧急邮件提醒", "#FF2D6B"
 	case level == 2:
 		return "LV.2 ⚠️ 加压催办", "#FF8A00"
 	default:
@@ -139,11 +151,11 @@ func deliverSMTP(ctx context.Context, msg smtpPayload) error {
 		}
 	}
 
-	if err := client.Mail(msg.From); err != nil {
+	if err := client.Mail(parseSMTPAddress(msg.From)); err != nil {
 		return fmt.Errorf("smtp MAIL FROM: %w", err)
 	}
 	for _, rcpt := range msg.To {
-		if err := client.Rcpt(rcpt); err != nil {
+		if err := client.Rcpt(parseSMTPAddress(rcpt)); err != nil {
 			return fmt.Errorf("smtp RCPT TO %s: %w", rcpt, err)
 		}
 	}
@@ -214,7 +226,7 @@ func SendEmailBomb(ctx context.Context, cfg store.EmailConfig, title, body, appU
 		now := time.Now()
 		prefix := ""
 		if burst > 1 {
-			prefix = fmt.Sprintf("[轰炸 %d/%d %s] ", i+1, burst, now.Format("15:04:05"))
+			prefix = fmt.Sprintf("[邮件提醒 %d/%d %s] ", i+1, burst, now.Format("15:04:05"))
 		}
 		subject := prefix + title
 		msgID := fmt.Sprintf("<fuck-adhd-%d-%d@local>", now.UnixNano(), i+1)

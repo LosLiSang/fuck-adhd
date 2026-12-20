@@ -295,3 +295,98 @@ func TestXAndBilibiliPublishWithMedia(t *testing.T) {
 		t.Fatalf("unexpected Bilibili media publish: url=%s body=%s", biliURL, seenBiliScene)
 	}
 }
+
+func TestXCookieVerifyAndPublishWithMedia(t *testing.T) {
+	pngSample := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
+	}
+	media := []LocalMedia{{
+		Filename:    "shot.png",
+		ContentType: "image/png",
+		Data:        pngSample,
+		Width:       1,
+		Height:      1,
+	}}
+
+	var seenInit, seenAppend, seenFinalize bool
+	var seenCreateBody string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("x-csrf-token") != "ct0_xyz" ||
+			!strings.Contains(r.Header.Get("Cookie"), "auth_token=tok_abc") ||
+			!strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/accountInformationQuery"):
+			_, _ = w.Write([]byte(`{"data":{"viewer":{"user_results":{"result":{"id":"VXNlcjo0Mg==","core":{"screen_name":"cookie_tester"}}}}}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/i/media/upload.json":
+			cmd := r.URL.Query().Get("command")
+			if cmd == "" {
+				_ = r.ParseMultipartForm(1 << 20)
+				cmd = r.FormValue("command")
+			}
+			switch cmd {
+			case "INIT":
+				seenInit = true
+				_, _ = w.Write([]byte(`{"media_id_string":"99001122"}`))
+			case "APPEND":
+				if _, _, err := r.FormFile("media"); err != nil {
+					t.Fatalf("missing append media part: %v", err)
+				}
+				seenAppend = true
+				w.WriteHeader(http.StatusNoContent)
+			case "FINALIZE":
+				seenFinalize = true
+				_, _ = w.Write([]byte(`{"media_id_string":"99001122"}`))
+			default:
+				w.WriteHeader(http.StatusBadRequest)
+			}
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/CreateTweet"):
+			raw, _ := io.ReadAll(r.Body)
+			seenCreateBody = string(raw)
+			_, _ = w.Write([]byte(`{"data":{"create_tweet":{"tweet_results":{"result":{"rest_id":"200123456"}}}}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	origAPI, origUp := xWebAPIBase, xWebUploadBase
+	xWebAPIBase, xWebUploadBase = srv.URL, srv.URL
+	defer func() {
+		xWebAPIBase = origAPI
+		xWebUploadBase = origUp
+	}()
+
+	cfg := store.XSyndicationConfig{
+		Enabled: true,
+		Cookie:  "auth_token=tok_abc; ct0=ct0_xyz; twid=u%3D42",
+	}
+
+	who, err := VerifyX(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("VerifyX cookie error: %v", err)
+	}
+	if !strings.Contains(who, "@cookie_tester") {
+		t.Fatalf("unexpected VerifyX cookie result: %s", who)
+	}
+
+	remoteURL, err := PublishXWithMedia(context.Background(), cfg, "X Cookie 发推测试", media)
+	if err != nil {
+		t.Fatalf("PublishXWithMedia cookie error: %v", err)
+	}
+	if remoteURL != "https://x.com/i/web/status/200123456" {
+		t.Fatalf("unexpected X cookie URL: %s", remoteURL)
+	}
+	if !seenInit || !seenAppend || !seenFinalize {
+		t.Fatalf("expected INIT/APPEND/FINALIZE sequence, got init=%v append=%v finalize=%v", seenInit, seenAppend, seenFinalize)
+	}
+	if !strings.Contains(seenCreateBody, `"99001122"`) || !strings.Contains(seenCreateBody, "X Cookie 发推测试") {
+		t.Fatalf("unexpected CreateTweet payload: %s", seenCreateBody)
+	}
+}

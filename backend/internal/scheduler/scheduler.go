@@ -93,24 +93,55 @@ func (s *Scheduler) Tick(ctx context.Context, nowMs int64) ([]DispatchedItem, er
 	}
 
 	dispatched := make([]DispatchedItem, 0, len(due))
+	boolFalse := false
+	boolTrue := true
 	for i := range due {
 		todo := due[i]
 		title, body := formatEscalatedCopy(todo)
 		idCopy := todo.ID
+		quadrant := todo.Quadrant()
+		isQ1 := quadrant == "q1"
 		dispatchCount := todo.RemindCount
-		if todo.BackoffEnabled {
-			dispatchCount = 1
-		}
-		results := notify.Dispatch(ctx, notify.Params{
+		params := notify.Params{
 			Title:          title,
 			Body:           body,
 			TodoID:         &idCopy,
 			RemindCount:    dispatchCount,
+			Quadrant:       quadrant,
 			ChannelsConfig: cfg,
 			Hub:            s.hub,
 			Store:          s.store,
 			AppURL:         s.appURL,
-		})
+		}
+		switch quadrant {
+		case "q1":
+			params.MaxLevel = 3
+		case "q2":
+			params.MaxLevel = 2
+			if todo.RemindCount <= 1 {
+				params.AllowExternal = &boolFalse
+			} else {
+				params.AllowExternal = &boolTrue
+				params.AllowDingtalk = &boolFalse
+				params.AllowWecom = &boolFalse
+				params.AllowEmail = &boolTrue
+				params.EmailSingleOnly = true
+			}
+		case "q3":
+			params.MaxLevel = 2
+			params.AllowExternal = &boolTrue
+			params.AllowEmail = &boolFalse
+			params.AllowDingtalk = &boolTrue
+			params.DingSingleOnly = true
+		default: // q4
+			params.MaxLevel = 1
+			params.AllowExternal = &boolFalse
+		}
+		if !isQ1 && todo.BackoffEnabled {
+			params.RemindCount = 1
+			params.MaxLevel = 1
+		}
+		results := notify.Dispatch(ctx, params)
 		dispatched = append(dispatched, DispatchedItem{Todo: todo, Results: results})
 	}
 	return dispatched, nil
@@ -131,35 +162,65 @@ func formatIntervalCN(mins int) string {
 	}
 }
 
+func quadrantPrefix(q string) string {
+	switch q {
+	case "q1":
+		return "[重要·紧急] "
+	case "q2":
+		return "[重要] "
+	case "q3":
+		return "[紧急] "
+	default:
+		return "[佛系] "
+	}
+}
+
 func formatEscalatedCopy(todo store.Todo) (string, string) {
+	q := todo.Quadrant()
+	qTag := quadrantPrefix(q)
 	roundTag := ""
 	if todo.Round > 1 {
-		roundTag = fmt.Sprintf("[第%d回合跟进] ", todo.Round)
+		roundTag = fmt.Sprintf("[第%d步跟进] ", todo.Round)
 	}
-	notePrefix := ""
+	duePrefix := ""
+	if todo.DueAt != nil && *todo.DueAt > 0 {
+		duePrefix = fmt.Sprintf("截止 %s · ", time.UnixMilli(*todo.DueAt).Local().Format("01-02"))
+	}
+	notePrefix := duePrefix
 	if cleanNote := strings.TrimSpace(todo.StageNote); cleanNote != "" {
-		notePrefix = "上回合：" + cleanNote + " · "
+		notePrefix += "上一步：" + cleanNote + " · "
 	}
-	if todo.BackoffEnabled {
+	if q == "q4" || (q != "q1" && todo.BackoffEnabled) {
 		baseText := "常规提醒"
 		if todo.RemindIntervalMin > 0 {
 			baseText = formatIntervalCN(todo.RemindIntervalMin)
 		}
-		return "提醒：" + roundTag + todo.Title,
-			fmt.Sprintf("%s指数退避第 %d 次（基础 %s，越往后越不打扰）", notePrefix, todo.RemindCount, baseText)
-	}
-	switch {
-	case todo.RemindCount >= 3:
-		return fmt.Sprintf("🚨🔥 %s[第%d次轰炸·别逃避] %s", roundTag, todo.RemindCount, todo.Title),
-			notePrefix + "已进入 ADHD 轰炸模式！立刻动起来，做完点「搞定了」或推进「下一回合」才能停火。"
-	case todo.RemindCount == 2:
-		return fmt.Sprintf("⚠️ %s[第2次催办] %s", roundTag, todo.Title),
-			notePrefix + "你已经忽略过 1 次了！别想着完美做完，现在只做前 60 秒。"
-	default:
-		body := notePrefix + "到点提醒 · 点开处理、推进下回合或延后"
-		if todo.RemindIntervalMin > 0 {
-			body = fmt.Sprintf("%s每 %s提醒 · 点开处理或推进下回合", notePrefix, formatIntervalCN(todo.RemindIntervalMin))
+		if todo.BackoffEnabled {
+			return qTag + "提醒：" + roundTag + todo.Title,
+				fmt.Sprintf("%s指数退避第 %d 次（基础 %s，越往后越不打扰）", notePrefix, todo.RemindCount, baseText)
 		}
-		return "提醒：" + roundTag + todo.Title, body
+		return qTag + "提醒：" + roundTag + todo.Title,
+			fmt.Sprintf("%s低优静默提醒（第 %d 次，基础 %s）", notePrefix, todo.RemindCount, baseText)
 	}
+	if q == "q1" && todo.RemindCount >= 3 {
+		return fmt.Sprintf("🚨🔥 %s%s[第%d次强力催办·别逃避] %s", qTag, roundTag, todo.RemindCount, todo.Title),
+			notePrefix + "已进入强力催办（Lv.3）！立刻动起来，做完点「完成」或推进「下一步」才能停火。"
+	}
+	if todo.RemindCount >= 2 {
+		if q == "q2" {
+			return fmt.Sprintf("🎯 %s%s[稳步跟进·第%d次] %s", qTag, roundTag, todo.RemindCount, todo.Title),
+				notePrefix + "重要但不紧急，封顶温和提醒（Lv.2）：别打断心流，找个整块时间推进下一步。"
+		}
+		if q == "q3" {
+			return fmt.Sprintf("⚡ %s%s[速清催办·第%d次] %s", qTag, roundTag, todo.RemindCount, todo.Title),
+				notePrefix + "紧急杂事封顶 Lv.2：顺手清掉，或直接推进「下一步」。"
+		}
+		return fmt.Sprintf("⚠️ %s%s[第2次催办] %s", qTag, roundTag, todo.Title),
+			notePrefix + "你已经忽略过 1 次了！现在只先推进一小步。"
+	}
+	body := notePrefix + "到点提醒 · 点开处理或推进下一步"
+	if todo.RemindIntervalMin > 0 {
+		body = fmt.Sprintf("%s每 %s提醒 · 点开处理或推进下一步", notePrefix, formatIntervalCN(todo.RemindIntervalMin))
+	}
+	return qTag + "提醒：" + roundTag + todo.Title, body
 }

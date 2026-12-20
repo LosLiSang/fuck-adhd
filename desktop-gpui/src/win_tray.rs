@@ -226,7 +226,7 @@ mod imp {
             }
             let w_show = to_wide("打开 fuck-adhd");
             let w_hud = to_wide("切换悬浮 TODO (Ctrl+Alt+Space)");
-            let w_admin = to_wide("🔥 轰炸设置 (钉钉/邮箱)");
+            let w_admin = to_wide("🔥 提醒设置 (钉钉/邮件)");
             let w_test = to_wide("发送测试常驻通知");
             let w_quit = to_wide("退出 fuck-adhd");
 

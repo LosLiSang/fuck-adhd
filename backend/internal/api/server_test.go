@@ -509,6 +509,133 @@ func TestTodoBackoffAndPerTaskIntervalFlow(t *testing.T) {
 	}
 }
 
+func TestTodoQuadrantDefaultsSortingAndEscalation(t *testing.T) {
+	srv, ts := setupTestServer(t, "")
+
+	cfgRes := doJSON(t, http.MethodPut, ts.URL+"/api/settings/channels", map[string]any{
+		"channels": map[string]any{
+			"escalation": map[string]any{
+				"enabled":            true,
+				"accelerateOnIgnore": true,
+				"quietBypassQ1":      true,
+			},
+		},
+	})
+	if cfgRes.StatusCode != 200 {
+		t.Fatalf("save channels failed: %d", cfgRes.StatusCode)
+	}
+	cfgRes.Body.Close()
+
+	create := func(payload map[string]any) store.Todo {
+		resp := doJSON(t, http.MethodPost, ts.URL+"/api/todos", payload)
+		if resp.StatusCode != 201 {
+			t.Fatalf("create failed: %d payload=%+v", resp.StatusCode, payload)
+		}
+		var wrap struct {
+			Todo store.Todo `json:"todo"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&wrap)
+		resp.Body.Close()
+		return wrap.Todo
+	}
+
+	past := time.Now().UnixMilli() - 1000
+	q4 := create(map[string]any{"title": "Q4task", "isImportant": false, "isUrgent": false, "nextRemindAt": past})
+	q3 := create(map[string]any{"title": "Q3task", "isImportant": false, "isUrgent": true, "nextRemindAt": past})
+	q2 := create(map[string]any{"title": "Q2task", "isImportant": true, "isUrgent": false, "nextRemindAt": past})
+	q1 := create(map[string]any{"title": "Q1task", "isImportant": true, "isUrgent": true, "backoffEnabled": true, "nextRemindAt": past})
+
+	if q4.RemindIntervalMin != 4320 || !q4.BackoffEnabled {
+		t.Fatalf("unexpected Q4 defaults: %+v", q4)
+	}
+	if q3.RemindIntervalMin != 60 || q3.BackoffEnabled {
+		t.Fatalf("unexpected Q3 defaults: %+v", q3)
+	}
+	if q2.RemindIntervalMin != 360 || q2.BackoffEnabled {
+		t.Fatalf("unexpected Q2 defaults: %+v", q2)
+	}
+	if q1.RemindIntervalMin != 15 || q1.BackoffEnabled {
+		t.Fatalf("Q1 must default to 15m and force backoff=false, got: %+v", q1)
+	}
+
+	listResp, err := http.Get(ts.URL + "/api/todos")
+	if err != nil || listResp.StatusCode != 200 {
+		t.Fatalf("list todos failed: %v %v", err, listResp)
+	}
+	var listWrap struct {
+		Todos []store.Todo `json:"todos"`
+	}
+	_ = json.NewDecoder(listResp.Body).Decode(&listWrap)
+	listResp.Body.Close()
+	if len(listWrap.Todos) != 4 ||
+		listWrap.Todos[0].Title != "Q1task" ||
+		listWrap.Todos[1].Title != "Q2task" ||
+		listWrap.Todos[2].Title != "Q3task" ||
+		listWrap.Todos[3].Title != "Q4task" {
+		t.Fatalf("expected Q1->Q2->Q3->Q4 ordering, got: %+v", listWrap.Todos)
+	}
+
+	// Patch Q4 -> Q1 should disable backoff and promote to first
+	pResp := doJSON(t, http.MethodPatch, ts.URL+"/api/todos/"+strconvInt(q4.ID), map[string]any{
+		"isImportant": true, "isUrgent": true,
+	})
+	if pResp.StatusCode != 200 {
+		t.Fatalf("patch Q4->Q1 failed: %d", pResp.StatusCode)
+	}
+	var pWrap struct {
+		Todo store.Todo `json:"todo"`
+	}
+	_ = json.NewDecoder(pResp.Body).Decode(&pWrap)
+	pResp.Body.Close()
+	if !pWrap.Todo.IsImportant || !pWrap.Todo.IsUrgent || pWrap.Todo.BackoffEnabled {
+		t.Fatalf("expected promoted Q1 with backoff=false, got: %+v", pWrap.Todo)
+	}
+
+	// Restore Q4 as Q4 with backoff for tick verification
+	rResp := doJSON(t, http.MethodPatch, ts.URL+"/api/todos/"+strconvInt(q4.ID), map[string]any{
+		"isImportant": false, "isUrgent": false, "backoffEnabled": true,
+	})
+	rResp.Body.Close()
+
+	// Fire 3 ticks on Q1: interval must accelerate below 15m (7m) on tick 3
+	now := past
+	var q1Next int64
+	for i := 0; i < 3; i++ {
+		due, err := srv.Scheduler().Tick(context.Background(), now)
+		if err != nil {
+			t.Fatalf("tick %d error: %v", i+1, err)
+		}
+		for _, d := range due {
+			if d.Todo.ID == q1.ID && d.Todo.NextRemindAt != nil {
+				diffMin := (*d.Todo.NextRemindAt - now) / 60000
+				if i == 2 && diffMin >= 15 {
+					t.Fatalf("expected Q1 accelerated interval <15m on tick 3, got %dm", diffMin)
+				}
+				q1Next = *d.Todo.NextRemindAt
+			}
+			if d.Todo.ID == q2.ID && d.Todo.NextRemindAt != nil {
+				diffMin := (*d.Todo.NextRemindAt - now) / 60000
+				if diffMin != 360 {
+					t.Fatalf("expected Q2 fixed 360m, got %dm", diffMin)
+				}
+			}
+			if d.Todo.ID == q3.ID && d.Todo.NextRemindAt != nil {
+				diffMin := (*d.Todo.NextRemindAt - now) / 60000
+				if diffMin != 60 {
+					t.Fatalf("expected Q3 fixed 60m, got %dm", diffMin)
+				}
+			}
+			if d.Todo.ID == q4.ID && d.Todo.NextRemindAt != nil {
+				diffMin := (*d.Todo.NextRemindAt - now) / 60000
+				if diffMin <= 4320 {
+					t.Fatalf("expected Q4 exponential backoff >4320m, got %dm", diffMin)
+				}
+			}
+		}
+		now = q1Next
+	}
+}
+
 func TestImageUploadAndMemoPOSSEMedia(t *testing.T) {
 	_, ts := setupTestServer(t, "")
 
@@ -610,6 +737,94 @@ func TestImageUploadAndMemoPOSSEMedia(t *testing.T) {
 		strings.Contains(bridgePayload, upOut.URL) ||
 		!strings.Contains(bridgePayload, "随手贴一张图") {
 		t.Fatalf("unexpected bridge media payload: %s", bridgePayload)
+	}
+}
+
+func TestTodoDueAtForcesUrgentAndQuadrantDefaults(t *testing.T) {
+	_, ts := setupTestServer(t, "")
+
+	create := func(payload map[string]any) store.Todo {
+		t.Helper()
+		resp := doJSON(t, http.MethodPost, ts.URL+"/api/todos", payload)
+		if resp.StatusCode != 201 {
+			raw, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			t.Fatalf("create todo failed: %d %s", resp.StatusCode, string(raw))
+		}
+		var out struct {
+			Todo store.Todo `json:"todo"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		resp.Body.Close()
+		return out.Todo
+	}
+
+	dueMs := time.Now().Add(48 * time.Hour).UnixMilli()
+	q1 := create(map[string]any{
+		"title":       "重要且带截止日期",
+		"isImportant": true,
+		"isUrgent":    false,
+		"dueAt":       dueMs,
+	})
+	if !q1.IsImportant || !q1.IsUrgent || q1.DueAt == nil || *q1.DueAt != dueMs {
+		t.Fatalf("expected dueAt to force urgent Q1, got %+v", q1)
+	}
+	if q1.RemindIntervalMin != 15 || q1.BackoffEnabled {
+		t.Fatalf("expected Q1 default 15m backoff=false, got interval=%d backoff=%v", q1.RemindIntervalMin, q1.BackoffEnabled)
+	}
+
+	q3 := create(map[string]any{
+		"title":       "仅带截止日期",
+		"isImportant": false,
+		"isUrgent":    false,
+		"dueDate":     "2027-01-15",
+	})
+	if q3.IsImportant || !q3.IsUrgent || q3.DueAt == nil || q3.RemindIntervalMin != 60 {
+		t.Fatalf("expected dueDate to force urgent Q3 60m, got %+v", q3)
+	}
+
+	q4 := create(map[string]any{
+		"title":       "无重要无紧急无截止日期",
+		"isImportant": false,
+		"isUrgent":    false,
+	})
+	if q4.IsImportant || q4.IsUrgent || q4.DueAt != nil || q4.RemindIntervalMin != 4320 || !q4.BackoffEnabled {
+		t.Fatalf("expected Q4 default 4320m backoff=true, got %+v", q4)
+	}
+
+	// Updating dueAt on Q4 forces urgent=true and auto-updates quadrant defaults (Q3: 60m, backoff=false)
+	upResp := doJSON(t, http.MethodPatch, ts.URL+"/api/todos/"+strconvInt(q4.ID), map[string]any{
+		"dueAt": dueMs,
+	})
+	if upResp.StatusCode != 200 {
+		t.Fatalf("patch dueAt failed: %d", upResp.StatusCode)
+	}
+	var upOut struct {
+		Todo store.Todo `json:"todo"`
+	}
+	_ = json.NewDecoder(upResp.Body).Decode(&upOut)
+	upResp.Body.Close()
+	if !upOut.Todo.IsUrgent || upOut.Todo.DueAt == nil || *upOut.Todo.DueAt != dueMs || upOut.Todo.RemindIntervalMin != 60 || upOut.Todo.BackoffEnabled {
+		t.Fatalf("expected patched dueAt to force urgent Q3 (60m, backoff=false), got %+v", upOut.Todo)
+	}
+
+	// Clearing dueAt + setting not important/not urgent updates title and reverts to Q4 (4320m, backoff=true)
+	clearResp := doJSON(t, http.MethodPatch, ts.URL+"/api/todos/"+strconvInt(q4.ID), map[string]any{
+		"title":       "已编辑回佛系",
+		"isImportant": false,
+		"isUrgent":    false,
+		"clearDueAt":  true,
+	})
+	if clearResp.StatusCode != 200 {
+		t.Fatalf("patch clearDueAt failed: %d", clearResp.StatusCode)
+	}
+	var clearOut struct {
+		Todo store.Todo `json:"todo"`
+	}
+	_ = json.NewDecoder(clearResp.Body).Decode(&clearOut)
+	clearResp.Body.Close()
+	if clearOut.Todo.Title != "已编辑回佛系" || clearOut.Todo.DueAt != nil || clearOut.Todo.IsUrgent || clearOut.Todo.RemindIntervalMin != 4320 || !clearOut.Todo.BackoffEnabled {
+		t.Fatalf("expected cleared dueAt to revert to Q4 (4320m, backoff=true), got %+v", clearOut.Todo)
 	}
 }
 

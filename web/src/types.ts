@@ -23,6 +23,9 @@ export interface Todo {
   status: 'open' | 'done';
   remind_interval_min: number;
   backoff_enabled?: boolean;
+  is_important?: boolean;
+  is_urgent?: boolean;
+  due_at?: number | null;
   remind_count?: number;
   round?: number;
   stage_note?: string;
@@ -55,6 +58,7 @@ export interface ChannelsConfig {
     emailBombStartLevel: number;
     emailBombBurst: number;
     accelerateOnIgnore: boolean;
+    quietBypassQ1?: boolean;
     quietStart: string;
     quietEnd: string;
   };

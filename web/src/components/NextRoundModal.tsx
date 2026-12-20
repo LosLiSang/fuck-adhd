@@ -68,7 +68,7 @@ export function NextRoundModal({ todo, onClose, onConfirm }: NextRoundModalProps
         <div className="flex items-start justify-between gap-2 pb-2.5 border-b-[3px] border-[var(--color-ink)]">
           <div>
             <span className="nb-label mb-1">
-              第 {curRound} 回合 → 第 {nextRound} 回合
+              第 {curRound} 步 → 第 {nextRound} 步
             </span>
             <h3 id="nextRoundTitle" className="nb-heading text-lg m-0 break-words">
               {todo.title}
@@ -81,7 +81,7 @@ export function NextRoundModal({ todo, onClose, onConfirm }: NextRoundModalProps
 
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-bold" htmlFor="nrNoteInput">
-            这回合推进到哪了？（可选，方便下回合一眼看懂）
+            这一步推进到哪了？（可选，方便下一步一眼看懂）
           </label>
           <input
             id="nrNoteInput"
@@ -96,7 +96,7 @@ export function NextRoundModal({ todo, onClose, onConfirm }: NextRoundModalProps
         </div>
 
         <div className="flex flex-col gap-2">
-          <span className="text-xs font-bold">多少小时后再提醒你跟进下一回合？</span>
+          <span className="text-xs font-bold">多少小时后再提醒你跟进下一步？</span>
           <div className="flex flex-wrap gap-1.5">
             {WAIT_PRESETS.map((opt) => {
               const active = customHours === '' && afterMinutes === opt.minutes;
@@ -148,7 +148,7 @@ export function NextRoundModal({ todo, onClose, onConfirm }: NextRoundModalProps
             disabled={submitting}
             className="nb-btn nb-btn-primary px-4 py-2 text-xs"
           >
-            {submitting ? '提交中…' : `⏭ 进入第 ${nextRound} 回合（${fmtWaitLabel(afterMinutes)}后提醒）`}
+            {submitting ? '提交中…' : `⏭ 进入下一步（${fmtWaitLabel(afterMinutes)}后提醒）`}
           </button>
         </div>
       </form>

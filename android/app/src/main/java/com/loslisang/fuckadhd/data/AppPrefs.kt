@@ -43,6 +43,9 @@ class AppPrefs(context: Context) {
                     put("status", t.status)
                     put("remind_interval_min", t.remindIntervalMin)
                     put("backoff_enabled", t.backoffEnabled)
+                    put("is_important", t.isImportant)
+                    put("is_urgent", t.isUrgent)
+                    if (t.dueAt != null && t.dueAt > 0L) put("due_at", t.dueAt)
                     put("remind_count", t.remindCount)
                     put("round", t.round)
                     put("stage_note", t.stageNote)
@@ -68,6 +71,13 @@ class AppPrefs(context: Context) {
                             status = o.optString("status", "open"),
                             remindIntervalMin = o.optInt("remind_interval_min", 0),
                             backoffEnabled = o.optBoolean("backoff_enabled", false),
+                            isImportant = o.optBoolean("is_important", false),
+                            isUrgent = o.optBoolean("is_urgent", true),
+                            dueAt = if (o.has("due_at") && !o.isNull("due_at")) {
+                                o.getLong("due_at").takeIf { it > 0L }
+                            } else {
+                                null
+                            },
                             remindCount = o.optInt("remind_count", 0),
                             round = o.optInt("round", 1).coerceAtLeast(1),
                             stageNote = o.optString("stage_note", ""),

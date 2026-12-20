@@ -144,7 +144,7 @@ func dispatchContentWithMedia(ctx context.Context, cfg store.SyndicationConfig, 
 	switch p {
 	case "x":
 		if !hasXCredentials(cfg.X) {
-			return "not_configured", "", "缺少 X OAuth 1.0a 凭据 (apiKey/apiSecret/accessToken/accessSecret)"
+			return "not_configured", "", "缺少 X 凭据 (Cookie auth_token/ct0 或 OAuth 1.0a 四件套)"
 		}
 		remoteURL, err = PublishXWithMedia(ctx, cfg.X, content, media)
 	case "bilibili":

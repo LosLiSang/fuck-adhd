@@ -67,6 +67,13 @@ class ApiClient(
                         status = t.optString("status", "open"),
                         remindIntervalMin = t.optInt("remind_interval_min", 0),
                         backoffEnabled = t.optBoolean("backoff_enabled", false),
+                        isImportant = t.optBoolean("is_important", false),
+                        isUrgent = t.optBoolean("is_urgent", true),
+                        dueAt = if (t.has("due_at") && !t.isNull("due_at")) {
+                            t.getLong("due_at").takeIf { it > 0L }
+                        } else {
+                            null
+                        },
                         remindCount = t.optInt("remind_count", 0),
                         round = t.optInt("round", 1).coerceAtLeast(1),
                         stageNote = t.optString("stage_note", ""),
@@ -82,19 +89,54 @@ class ApiClient(
         }
     }
 
-    fun createTodo(title: String, remindIntervalMin: Int, backoffEnabled: Boolean = false) {
+    fun createTodo(
+        title: String,
+        isImportant: Boolean = false,
+        isUrgent: Boolean = true,
+        dueAt: Long? = null,
+    ) {
         val body = JSONObject().apply {
             put("title", title)
-            put("remindIntervalMin", remindIntervalMin)
-            put("backoffEnabled", backoffEnabled)
+            put("isImportant", isImportant)
+            put("isUrgent", if (dueAt != null && dueAt > 0L) true else isUrgent)
+            if (dueAt != null && dueAt > 0L) put("dueAt", dueAt)
         }.toString().toRequestBody(jsonMedia)
         execJson(buildReq("/api/todos") { post(body) })
     }
 
-    fun updateTodoSchedule(id: Long, remindIntervalMin: Int? = null, backoffEnabled: Boolean? = null) {
+    fun updateTodo(
+        id: Long,
+        title: String,
+        isImportant: Boolean,
+        isUrgent: Boolean,
+        dueAt: Long? = null,
+        clearDueAt: Boolean = false,
+    ) {
+        val body = JSONObject().apply {
+            put("title", title)
+            put("isImportant", isImportant)
+            put("isUrgent", if (dueAt != null && dueAt > 0L) true else isUrgent)
+            if (clearDueAt) {
+                put("clearDueAt", true)
+            } else if (dueAt != null && dueAt > 0L) {
+                put("dueAt", dueAt)
+            }
+        }.toString().toRequestBody(jsonMedia)
+        execJson(buildReq("/api/todos/$id") { patch(body) })
+    }
+
+    fun updateTodoSchedule(
+        id: Long,
+        remindIntervalMin: Int? = null,
+        backoffEnabled: Boolean? = null,
+        isImportant: Boolean? = null,
+        isUrgent: Boolean? = null,
+    ) {
         val body = JSONObject().apply {
             if (remindIntervalMin != null) put("remindIntervalMin", remindIntervalMin)
             if (backoffEnabled != null) put("backoffEnabled", backoffEnabled)
+            if (isImportant != null) put("isImportant", isImportant)
+            if (isUrgent != null) put("isUrgent", isUrgent)
         }.toString().toRequestBody(jsonMedia)
         execJson(buildReq("/api/todos/$id") { patch(body) })
     }

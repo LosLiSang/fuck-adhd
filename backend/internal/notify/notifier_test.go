@@ -233,3 +233,112 @@ func TestQuietHoursWrapMidnight(t *testing.T) {
 		t.Fatal("expected 14:00 outside 23:00-08:00")
 	}
 }
+
+func TestParseSMTPAddress(t *testing.T) {
+	cases := map[string]string{
+		"you@qq.com":                  "you@qq.com",
+		"ADHD 提醒 <you@qq.com>":        "you@qq.com",
+		"<backup@139.com>":            "backup@139.com",
+		"  \"Me\" <me@example.com>  ": "me@example.com",
+	}
+	for in, want := range cases {
+		if got := parseSMTPAddress(in); got != want {
+			t.Fatalf("parseSMTPAddress(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestQuadrantChannelAndQuietHoursPolicy(t *testing.T) {
+	var mu sync.Mutex
+	var dtCalls int
+	var emailsSent int
+
+	origSMTP := smtpDeliverFn
+	origEmailDelay := emailBurstDelay
+	origDTDelay := dingtalkBurstDelay
+	emailBurstDelay = 0
+	dingtalkBurstDelay = 0
+	smtpDeliverFn = func(ctx context.Context, msg smtpPayload) error {
+		mu.Lock()
+		emailsSent++
+		mu.Unlock()
+		return nil
+	}
+	defer func() {
+		smtpDeliverFn = origSMTP
+		emailBurstDelay = origEmailDelay
+		dingtalkBurstDelay = origDTDelay
+	}()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		dtCalls++
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"errcode":0,"errmsg":"ok"}`))
+	}))
+	defer srv.Close()
+
+	cfg := store.DefaultChannelsConfig()
+	cfg.Dingtalk = store.DingtalkConfig{Enabled: true, WebhookURL: srv.URL, BombBurst: 3}
+	cfg.Email = store.EmailConfig{
+		Enabled: true, SMTPHost: "smtp.qq.com", SMTPPort: 465,
+		Username: "me@qq.com", Password: "pw", From: "me@qq.com", To: "me@qq.com", BombBurst: 3,
+	}
+	cfg.Escalation = store.EscalationConfig{
+		Enabled: true, EmailBombStartLevel: 1, EmailBombBurst: 3,
+		QuietStart: "00:00", QuietEnd: "23:59", QuietBypassQ1: true,
+	}
+	bFalse, bTrue := false, true
+
+	// 1. Q4: external disabled, nothing sent even outside quiet hours
+	cfgNoQuiet := cfg
+	cfgNoQuiet.Escalation.QuietStart = ""
+	cfgNoQuiet.Escalation.QuietEnd = ""
+	Dispatch(context.Background(), Params{
+		Title: "Q4", Body: "silent", RemindCount: 3, Quadrant: "q4",
+		MaxLevel: 1, AllowExternal: &bFalse, ChannelsConfig: cfgNoQuiet,
+	})
+	if dtCalls != 0 || emailsSent != 0 {
+		t.Fatalf("Q4 must not send external pushes, got dt=%d email=%d", dtCalls, emailsSent)
+	}
+
+	// 2. Q2 Lv.2: single email only, no dingtalk
+	Dispatch(context.Background(), Params{
+		Title: "Q2", Body: "gentle", RemindCount: 2, Quadrant: "q2",
+		MaxLevel: 2, AllowExternal: &bTrue, AllowDingtalk: &bFalse, AllowWecom: &bFalse,
+		AllowEmail: &bTrue, EmailSingleOnly: true, ChannelsConfig: cfgNoQuiet,
+	})
+	if dtCalls != 0 || emailsSent != 1 {
+		t.Fatalf("Q2 Lv.2 expected dt=0 email=1, got dt=%d email=%d", dtCalls, emailsSent)
+	}
+
+	// 3. Q3 Lv.2: single dingtalk only, no email
+	dtCalls, emailsSent = 0, 0
+	Dispatch(context.Background(), Params{
+		Title: "Q3", Body: "quick", RemindCount: 3, Quadrant: "q3",
+		MaxLevel: 2, AllowExternal: &bTrue, AllowEmail: &bFalse,
+		AllowDingtalk: &bTrue, DingSingleOnly: true, ChannelsConfig: cfgNoQuiet,
+	})
+	if dtCalls != 1 || emailsSent != 0 {
+		t.Fatalf("Q3 expected dt=1 email=0, got dt=%d email=%d", dtCalls, emailsSent)
+	}
+
+	// 4. Quiet hours: Q3 blocked, Q1 bypasses when QuietBypassQ1=true
+	dtCalls, emailsSent = 0, 0
+	Dispatch(context.Background(), Params{
+		Title: "Q3 quiet", Body: "blocked", RemindCount: 2, Quadrant: "q3",
+		MaxLevel: 2, AllowExternal: &bTrue, AllowEmail: &bFalse,
+		AllowDingtalk: &bTrue, DingSingleOnly: true, ChannelsConfig: cfg,
+	})
+	if dtCalls != 0 || emailsSent != 0 {
+		t.Fatalf("Q3 should be blocked during quiet hours, got dt=%d email=%d", dtCalls, emailsSent)
+	}
+
+	Dispatch(context.Background(), Params{
+		Title: "Q1 urgent", Body: "bypass", RemindCount: 3, Quadrant: "q1",
+		MaxLevel: 3, ChannelsConfig: cfg,
+	})
+	if dtCalls != 3 || emailsSent != 3 {
+		t.Fatalf("Q1 Lv.3 should bypass quiet hours with burst=3, got dt=%d email=%d", dtCalls, emailsSent)
+	}
+}

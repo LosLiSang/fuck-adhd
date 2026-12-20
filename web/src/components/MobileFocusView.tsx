@@ -4,13 +4,9 @@ import type { Todo } from '../types';
 interface MobileFocusViewProps {
   todos: Todo[];
   nowMs: number;
-  sprint: { todoId: number; title: string; remainingSec: number } | null;
-  onStartSprint: (todo: Todo) => void;
-  onStopSprint: () => void;
   onDone: (id: number) => Promise<void>;
   onNextRound: (todo: Todo) => void;
-  onSnooze: (id: number) => Promise<void>;
-  onBomb: (id: number) => Promise<void>;
+  onEdit: (todo: Todo) => void;
   onGoTodos: () => void;
   onGoMemos: () => void;
 }
@@ -39,18 +35,13 @@ function formatFocusCountdown(nextRemindAt: number | null, nowMs: number) {
 export function MobileFocusView({
   todos,
   nowMs,
-  sprint,
-  onStartSprint,
-  onStopSprint,
   onDone,
   onNextRound,
-  onSnooze,
-  onBomb,
+  onEdit,
   onGoTodos,
   onGoMemos,
 }: MobileFocusViewProps) {
   const [cursor, setCursor] = useState(0);
-  const [showMore, setShowMore] = useState(false);
   const openTodos = todos.filter((t) => t.status === 'open');
 
   if (openTodos.length === 0) {
@@ -63,7 +54,7 @@ export function MobileFocusView({
         </p>
         <div className="flex gap-2.5 w-full">
           <button type="button" onClick={onGoTodos} className="nb-btn nb-btn-primary flex-1 py-3 text-xs">
-            去加一件事
+            去添加待办
           </button>
           <button type="button" onClick={onGoMemos} className="nb-btn flex-1 py-3 text-xs">
             写随手记
@@ -76,9 +67,13 @@ export function MobileFocusView({
   const safeIdx = ((cursor % openTodos.length) + openTodos.length) % openTodos.length;
   const current = openTodos[safeIdx];
   const cd = formatFocusCountdown(current.next_remind_at, nowMs);
-  const isSprintingThis = sprint?.todoId === current.id;
-  const remainSec = isSprintingThis ? sprint.remainingSec : 60;
-  const pct = isSprintingThis ? Math.round(((60 - remainSec) / 60) * 100) : 0;
+  const dueBadge =
+    current.due_at && current.due_at > 0
+      ? {
+          label: `截止 ${new Date(current.due_at).getMonth() + 1}/${new Date(current.due_at).getDate()}`,
+          overdue: current.due_at < nowMs,
+        }
+      : null;
 
   return (
     <section className="nb-panel p-4 flex flex-col gap-4">
@@ -110,9 +105,37 @@ export function MobileFocusView({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        {(() => {
+          const imp = Boolean(current.is_important);
+          const urg = current.is_urgent !== false;
+          const q =
+            imp && urg
+              ? { label: '🔥 立刻干', cls: 'bg-[var(--color-hot-pink)] text-white' }
+              : imp && !urg
+                ? { label: '🎯 稳步推', cls: 'bg-[var(--color-acid-lime)] text-black' }
+                : !imp && urg
+                  ? { label: '⚡ 速清', cls: 'bg-[var(--color-electric-cyan)] text-black' }
+                  : { label: '🧊 佛系', cls: 'bg-[var(--color-slab)] text-[var(--color-ink)]' };
+          return (
+            <span className={`px-2 py-1 text-xs font-bold border-2 border-[var(--color-ink)] ${q.cls}`}>
+              {q.label}
+            </span>
+          );
+        })()}
+        {dueBadge && (
+          <span
+            className={`px-2 py-1 text-xs font-bold border-2 border-[var(--color-ink)] ${
+              dueBadge.overdue
+                ? 'bg-[var(--color-hot-pink)] text-white'
+                : 'bg-[var(--color-tangerine)] text-black'
+            }`}
+          >
+            ⏰ {dueBadge.label}
+          </span>
+        )}
         {(current.round ?? 1) > 1 && (
           <span className="px-2 py-1 text-xs font-bold border-2 border-[var(--color-ink)] bg-[var(--color-electric-cyan)] text-black">
-            第 {current.round} 回合
+            第 {current.round} 步
           </span>
         )}
         <span
@@ -131,100 +154,46 @@ export function MobileFocusView({
         )}
       </div>
 
-      <h2 className="nb-heading text-2xl leading-snug break-words m-0 py-1">
+      <h2
+        className="nb-heading text-2xl leading-snug break-words m-0 py-1 cursor-pointer hover:underline"
+        role="button"
+        tabIndex={0}
+        title="点击编辑待办"
+        onClick={() => onEdit(current)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onEdit(current);
+          }
+        }}
+      >
         {current.title}
       </h2>
 
       {current.stage_note && (
         <div className="text-xs font-bold p-2.5 border-l-4 border-[var(--color-ink)] bg-[var(--color-slab)]">
-          ↪ 上回合记录：{current.stage_note}
+          ↪ 上一步记录：{current.stage_note}
         </div>
       )}
 
-      {isSprintingThis && (
-        <div className="border-[3px] border-[var(--color-ink)] bg-[var(--color-acid-lime)] text-black p-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <span className="font-bold text-xs uppercase tracking-wider">🚀 屏幕常亮冲刺中</span>
-            <span className="nb-heading text-3xl tabular-nums">
-              00:{String(remainSec).padStart(2, '0')}
-            </span>
-          </div>
-          <div className="w-full h-3 bg-white border-2 border-black overflow-hidden">
-            <div className="h-full bg-black transition-all duration-300" style={{ width: `${pct}%` }} />
-          </div>
-          <button
-            type="button"
-            onClick={onStopSprint}
-            className="nb-btn w-full py-2.5 text-xs"
-          >
-            暂停冲刺
-          </button>
-        </div>
-      )}
-
-      <button
-        type="button"
-        onClick={async () => {
-          if (isSprintingThis) onStopSprint();
-          await onDone(current.id);
-        }}
-        className="nb-btn nb-btn-primary w-full py-3.5 text-base"
-      >
-        ✓ 搞定了
-      </button>
-
-      <div className={`grid gap-2.5 ${isSprintingThis ? 'grid-cols-1' : 'grid-cols-2'}`}>
+      <div className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          onClick={async () => {
+            await onDone(current.id);
+          }}
+          className="nb-btn nb-btn-primary py-3.5 text-base"
+        >
+          ✓ 完成
+        </button>
         <button
           type="button"
           onClick={() => onNextRound(current)}
-          className="nb-btn py-3 text-xs"
+          className="nb-btn py-3.5 text-sm"
         >
-          ⏭ 下回合跟进
+          ⏭ 下一步
         </button>
-        {!isSprintingThis && (
-          <button
-            type="button"
-            onClick={() => onStartSprint(current)}
-            className="nb-btn !bg-[var(--color-electric-cyan)] !text-black py-3 text-xs"
-          >
-            🚀 先干 60 秒
-          </button>
-        )}
       </div>
-
-      <button
-        type="button"
-        aria-expanded={showMore}
-        onClick={() => setShowMore((v) => !v)}
-        className="nb-btn w-full py-2 text-xs"
-      >
-        {showMore ? '收起更多 ▴' : '更多操作（延后 / 轰炸）▾'}
-      </button>
-
-      {showMore && (
-        <div className="grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              setShowMore(false);
-              onSnooze(current.id);
-            }}
-            className="nb-btn py-3 text-xs"
-          >
-            +15m 延后
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setShowMore(false);
-              onBomb(current.id);
-            }}
-            className="nb-btn py-3 text-xs !bg-[var(--color-tangerine)] !text-black"
-          >
-            🔥 立即轰炸我
-          </button>
-        </div>
-      )}
     </section>
   );
 }

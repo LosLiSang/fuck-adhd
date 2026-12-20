@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, UnauthorizedError } from './api';
 import { AuthModal } from './components/AuthModal';
+import { EditTodoModal } from './components/EditTodoModal';
 import { MemoPanel } from './components/MemoPanel';
 import { MobileFocusView } from './components/MobileFocusView';
 import { NextRoundModal } from './components/NextRoundModal';
@@ -9,10 +10,6 @@ import { TodoPanel } from './components/TodoPanel';
 import type { Memo, ReminderEvent, Todo } from './types';
 
 type MobileTab = 'todo' | 'focus' | 'memo';
-
-interface WakeLockSentinelLike {
-  release: () => Promise<void>;
-}
 
 function parseInitialMobileIntent(): { tab: MobileTab; sharedDraft: string } {
   const params = new URLSearchParams(window.location.search);
@@ -52,8 +49,8 @@ export default function App() {
   const [authRequired, setAuthRequired] = useState(false);
   const [syndicateTarget, setSyndicateTarget] = useState<Memo | null>(null);
   const [nextRoundTarget, setNextRoundTarget] = useState<Todo | null>(null);
+  const [editTarget, setEditTarget] = useState<Todo | null>(null);
   const [activeAlert, setActiveAlert] = useState<ReminderEvent | null>(null);
-  const [sprint, setSprint] = useState<{ todoId: number; title: string; remainingSec: number } | null>(null);
   const [toast, setToast] = useState('');
   const [soundEnabled, setSoundEnabled] = useState(
     () => localStorage.getItem('fn_sound') !== '0'
@@ -264,35 +261,6 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [searchQuery, authRequired, loadMemos]);
 
-  const sprintActive = sprint !== null;
-  useEffect(() => {
-    if (!sprintActive) return;
-    let wakeSentinel: WakeLockSentinelLike | null = null;
-    const navWithWake = navigator as Navigator & {
-      wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
-    };
-    navWithWake.wakeLock?.request('screen').then((s) => {
-      wakeSentinel = s;
-    }).catch(() => {});
-
-    const id = window.setInterval(() => {
-      setSprint((prev) => {
-        if (!prev) return null;
-        if (prev.remainingSec <= 1) {
-          playChime();
-          vibrate([140, 60, 140]);
-          showToast('🎉 前 60 秒已突破！继续顺势干完或点完成');
-          return null;
-        }
-        return { ...prev, remainingSec: prev.remainingSec - 1 };
-      });
-    }, 1000);
-    return () => {
-      window.clearInterval(id);
-      wakeSentinel?.release().catch(() => {});
-    };
-  }, [sprintActive, playChime, showToast, vibrate]);
-
   const openTodoCount = todos.filter((t) => t.status === 'open').length;
 
   return (
@@ -403,50 +371,6 @@ export default function App() {
         </div>
       )}
 
-      {/* 60-Second Anti-Procrastination Micro-Sprint Banner (shown on desktop or non-focus mobile tabs) */}
-      {sprint && (!isMobileViewport || mobileTab !== 'focus') && (
-        <section
-          aria-live="polite"
-          className="bg-[var(--color-acid-lime)] text-black border-[3px] border-[var(--color-ink)] shadow-[var(--shadow-lg)] p-3.5 mb-5 flex flex-wrap items-center justify-between gap-3"
-        >
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <span className="bg-[var(--color-ink)] text-[var(--color-acid-lime)] border-2 border-[var(--color-ink)] px-2 py-1 text-sm font-black tabular-nums shrink-0">
-              00:{String(sprint.remainingSec).padStart(2, '0')}
-            </span>
-            <div className="min-w-0">
-              <div className="nb-heading text-base leading-tight truncate">
-                🚀 先干 60 秒：{sprint.title}
-              </div>
-              <div className="text-[11px] font-bold opacity-80">
-                别求一次做完，先动起来坚持这 1 分钟！
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={async () => {
-                const targetId = sprint.todoId;
-                setSprint(null);
-                await api.completeTodo(targetId);
-                await loadTodos();
-                showToast('✓ 干得漂亮，已完成');
-              }}
-              className="nb-btn nb-btn-ink px-3 py-1.5 text-xs"
-            >
-              ✓ 搞定了
-            </button>
-            <button
-              type="button"
-              onClick={() => setSprint(null)}
-              className="nb-btn px-2.5 py-1.5 text-xs"
-            >
-              停止
-            </button>
-          </div>
-        </section>
-      )}
-
       {/* Active Reminder Banner */}
       {activeAlert && (
         <section
@@ -497,7 +421,7 @@ export default function App() {
                   }}
                   className="nb-btn px-3 py-1.5 text-xs"
                 >
-                  ⏭ 下一回合
+                  ⏭ 下一步
                 </button>
                 <button
                   type="button"
@@ -536,16 +460,11 @@ export default function App() {
               setIncludeDone(next);
               await loadTodos(next);
             }}
-            onAdd={async (title, interval, backoffEnabled) => {
-              await api.createTodo(title, interval, backoffEnabled);
+            onAdd={async (title, isImportant, isUrgent, dueAt) => {
+              await api.createTodo(title, { isImportant, isUrgent, dueAt });
               await loadTodos();
               vibrate(40);
-              showToast('已挂到眼前的事');
-            }}
-            onUpdateSchedule={async (id, patch) => {
-              await api.updateTodo(id, patch);
-              await loadTodos();
-              showToast('已更新任务提醒节奏');
+              showToast('已添加待办');
             }}
             onDone={async (id) => {
               await api.completeTodo(id);
@@ -556,22 +475,8 @@ export default function App() {
               await api.reopenTodo(id);
               await loadTodos();
             }}
-            onSnooze={async (id) => {
-              await api.snoozeTodo(id, 15);
-              await loadTodos();
-              showToast('已推迟 15 分钟');
-            }}
             onNextRound={(t) => setNextRoundTarget(t)}
-            onPoke={async (id) => {
-              await api.remindNow(id, true);
-              vibrate([90, 40, 90]);
-              showToast('🔥 已发送 Lv.3 立即轰炸');
-            }}
-            onStartSprint={(t) => {
-              vibrate(60);
-              setSprint({ todoId: t.id, title: t.title, remainingSec: 60 });
-              if (isMobileViewport) setMobileTab('focus');
-            }}
+            onEdit={(t) => setEditTarget(t)}
             onDelete={async (id) => {
               await api.deleteTodo(id);
               await loadTodos();
@@ -583,29 +488,14 @@ export default function App() {
           <MobileFocusView
             todos={todos}
             nowMs={nowMs}
-            sprint={sprint}
-            onStartSprint={(t) => {
-              vibrate(60);
-              setSprint({ todoId: t.id, title: t.title, remainingSec: 60 });
-            }}
-            onStopSprint={() => setSprint(null)}
             onDone={async (id) => {
               await api.completeTodo(id);
               vibrate([60, 40, 80]);
               await loadTodos();
-              showToast('✓ 已搞定');
+              showToast('✓ 已完成');
             }}
             onNextRound={(t) => setNextRoundTarget(t)}
-            onSnooze={async (id) => {
-              await api.snoozeTodo(id, 15);
-              await loadTodos();
-              showToast('已延后 15 分钟');
-            }}
-            onBomb={async (id) => {
-              await api.remindNow(id, true);
-              vibrate([100, 50, 100]);
-              showToast('🔥 已发送 Lv.3 轰炸');
-            }}
+            onEdit={(t) => setEditTarget(t)}
             onGoTodos={() => setMobileTab('todo')}
             onGoMemos={() => setMobileTab('memo')}
           />
@@ -660,14 +550,10 @@ export default function App() {
           type="button"
           onClick={() => setMobileTab('focus')}
           className={`nb-btn py-2.5 px-2 text-xs flex items-center justify-center gap-1 ${
-            mobileTab === 'focus'
-              ? '!bg-[var(--color-electric-cyan)] !text-black'
-              : sprint
-                ? '!bg-[var(--color-acid-lime)] !text-black'
-                : ''
+            mobileTab === 'focus' ? '!bg-[var(--color-electric-cyan)] !text-black' : ''
           }`}
         >
-          <span>{sprint ? `🚀 ${sprint.remainingSec}s` : '🎯 专注'}</span>
+          <span>🎯 专注</span>
         </button>
 
         <button
@@ -701,7 +587,24 @@ export default function App() {
           const res = await api.nextRoundTodo(id, note, afterMinutes);
           vibrate([50, 30, 50]);
           await loadTodos();
-          showToast(`⏭ 已进入第 ${res.todo.round ?? 2} 回合，到点提醒你跟进`);
+          showToast(`⏭ 已进入第 ${res.todo.round ?? 2} 步，到点提醒你跟进`);
+        }}
+      />
+
+      <EditTodoModal
+        todo={editTarget}
+        onClose={() => setEditTarget(null)}
+        onSave={async (id, patch) => {
+          await api.updateTodo(id, patch);
+          vibrate(40);
+          await loadTodos();
+          showToast('已保存修改');
+        }}
+        onDelete={async (id) => {
+          await api.deleteTodo(id);
+          vibrate(40);
+          await loadTodos();
+          showToast('已删除');
         }}
       />
 

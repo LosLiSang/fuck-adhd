@@ -2,24 +2,23 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FUCK-ADHD // Go 后端管理控制台</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>FUCK-ADHD // GO 后端管理台</title>
   <style>
     :root {
-      --bg: #FFFBEB;
+      --bg: #F5F4EF;
       --card: #FFFFFF;
-      --ink: #18181B;
-      --muted: #52525B;
-      --yellow: #FFE500;
-      --cyan: #22D3EE;
-      --green: #4ADE80;
-      --red: #FF5C5C;
-      --orange: #FB923C;
-      --border: 3px solid #18181B;
-      --shadow: 4px 4px 0 #18181B;
-      --shadow-sm: 2px 2px 0 #18181B;
+      --slab: #ECEAE2;
+      --ink: #161614;
+      --muted: #6E6D66;
+      --lime: #C8FF00;
+      --cyan: #00D4FF;
+      --pink: #FF2D6B;
+      --border: 2px solid #161614;
+      --shadow: 3px 3px 0 #161614;
+      --shadow-sm: 2px 2px 0 #161614;
       --font-sans: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
-      --font-mono: "Maple Mono Normal NF CN", "JetBrainsMonoNL Nerd Font Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --font-mono: "Maple Mono Normal NF CN", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
     * { box-sizing: border-box; }
     body {
@@ -28,73 +27,69 @@
       color: var(--ink);
       font-family: var(--font-sans);
       font-size: 14px;
-      line-height: 1.55;
+      line-height: 1.5;
       -webkit-font-smoothing: antialiased;
-      text-rendering: optimizeLegibility;
     }
-    code, pre, .mono {
-      font-family: var(--font-mono);
-    }
+    code, .mono { font-family: var(--font-mono); }
     .wrap {
-      max-width: 1240px;
+      max-width: 940px;
       margin: 0 auto;
-      padding: 18px 16px 48px;
+      padding: 16px 14px 48px;
     }
+
+    /* Topbar */
     .topbar {
       display: flex;
       flex-wrap: wrap;
-      gap: 12px;
       align-items: center;
       justify-content: space-between;
-      background: var(--yellow);
+      gap: 10px;
+      background: var(--card);
       border: var(--border);
       box-shadow: var(--shadow);
-      padding: 12px 16px;
-      margin-bottom: 18px;
+      padding: 10px 12px;
+      margin-bottom: 14px;
     }
     .brand {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
+      min-width: 0;
     }
-    .logo {
-      width: 40px;
-      height: 40px;
-      background: var(--ink);
-      color: var(--yellow);
+    .brand img {
+      width: 30px;
+      height: 30px;
+      border: var(--border);
+      display: block;
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-size: 15px;
+      font-weight: 800;
+      line-height: 1.2;
+    }
+    .inline-stats {
+      font-size: 11.5px;
       font-family: var(--font-mono);
-      font-weight: 800;
-      font-size: 18px;
-      display: grid;
-      place-items: center;
-      border: 2px solid var(--ink);
-    }
-    .title h1 {
-      margin: 0;
-      font-size: 20px;
-      font-weight: 800;
-      letter-spacing: -0.01em;
-    }
-    .title small {
-      font-size: 12px;
-      font-weight: 500;
-      line-height: 1.5;
-      color: var(--ink);
-      opacity: 0.85;
+      color: var(--muted);
+      margin-top: 2px;
+      word-break: break-word;
     }
     .actions {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 7px;
       align-items: center;
     }
+
+    /* Buttons */
     .btn {
       appearance: none;
       background: #FFFFFF;
       color: var(--ink);
       border: var(--border);
       box-shadow: var(--shadow-sm);
-      padding: 7px 12px;
+      padding: 6px 12px;
       font-family: var(--font-sans);
       font-weight: 700;
       font-size: 13px;
@@ -102,126 +97,150 @@
       text-decoration: none;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      justify-content: center;
+      gap: 5px;
+      white-space: nowrap;
       transition: transform 0.08s ease;
     }
     .btn:hover { transform: translate(-1px, -1px); }
     .btn:active { transform: translate(1px, 1px); box-shadow: none; }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-    .btn-primary { background: var(--yellow); }
-    .btn-cyan { background: var(--cyan); }
-    .btn-green { background: var(--green); }
-    .btn-red { background: var(--red); color: #fff; }
-    .btn-dark { background: var(--ink); color: #fff; }
+    .btn-primary { background: var(--lime); color: #161614; }
+    .btn-cyan { background: var(--cyan); color: #161614; }
+    .btn-pink { background: var(--pink); color: #fff; }
+    .btn-slab { background: var(--slab); color: var(--ink); }
+    .btn-sm { padding: 4px 9px; font-size: 12px; box-shadow: none; }
 
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
-      gap: 12px;
-      margin-bottom: 18px;
-    }
-    .stat-card {
+    /* Tools dropdown */
+    .tools-wrap { position: relative; }
+    .tools-menu {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 6px);
+      min-width: 184px;
       background: var(--card);
       border: var(--border);
       box-shadow: var(--shadow);
-      padding: 12px 14px;
+      padding: 5px;
+      display: none;
+      flex-direction: column;
+      gap: 3px;
+      z-index: 100;
     }
-    .stat-label {
-      font-size: 12px;
-      font-weight: 600;
-      line-height: 1.5;
-      text-transform: uppercase;
-      color: var(--muted);
+    .tools-menu.show { display: flex; }
+    .menu-item {
+      appearance: none;
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 2px solid transparent;
+      padding: 8px 10px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+      cursor: pointer;
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
-    .stat-val {
-      font-family: var(--font-mono);
-      font-variant-numeric: tabular-nums;
-      font-size: 24px;
-      font-weight: 800;
-      margin-top: 4px;
-    }
-    .stat-sub {
-      font-size: 12px;
-      font-weight: 500;
-      line-height: 1.5;
-      color: var(--muted);
-      margin-top: 2px;
-      word-break: break-all;
-    }
+    .menu-item:hover { background: var(--slab); border-color: var(--ink); }
 
+    /* Primary Tabs */
     .tabs {
       display: flex;
-      flex-wrap: wrap;
       gap: 8px;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
     .tab-btn {
-      background: #fff;
+      background: var(--card);
+      color: var(--ink);
       border: var(--border);
       box-shadow: var(--shadow-sm);
-      padding: 9px 15px;
+      padding: 8px 16px;
       font-family: var(--font-sans);
-      font-weight: 700;
+      font-weight: 800;
       font-size: 14px;
       cursor: pointer;
+      white-space: nowrap;
     }
     .tab-btn.active {
       background: var(--ink);
-      color: var(--yellow);
+      color: var(--lime);
     }
-    .panel { display: none; }
-    .panel.active { display: block; }
 
-    .grid-3 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-      gap: 16px;
+    /* Sub Tabs */
+    .subtabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding-bottom: 11px;
+      margin-bottom: 14px;
+      border-bottom: 2px solid var(--ink);
+      scrollbar-width: none;
     }
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
-      gap: 16px;
+    .subtabs::-webkit-scrollbar { display: none; }
+    .subtab-btn {
+      background: var(--slab);
+      color: var(--ink);
+      border: var(--border);
+      padding: 5px 11px;
+      font-family: var(--font-sans);
+      font-weight: 700;
+      font-size: 12.5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
+    .subtab-btn.active {
+      background: var(--lime);
+      color: #161614;
+      box-shadow: var(--shadow-sm);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border: 1.5px solid #161614;
+      background: #D4D4D8;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .dot.on { background: #22C55E; }
+
+    .panel, .subpanel { display: none; }
+    .panel.active, .subpanel.active { display: block; }
+
+    /* Cards & Layout */
     .card {
       background: var(--card);
       border: var(--border);
       box-shadow: var(--shadow);
       padding: 16px;
     }
-    .card-head {
+    .divider {
+      border-top: 2px dashed var(--ink);
+      margin: 14px 0;
+    }
+
+    /* Form Controls */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 12px;
+    }
+    .field { margin-bottom: 11px; }
+    .field label {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 8px;
-      border-bottom: 2px solid var(--ink);
-      padding-bottom: 10px;
-      margin-bottom: 12px;
-    }
-    .card-title {
-      font-size: 16px;
-      font-weight: 800;
-      margin: 0;
-    }
-    .badge {
-      display: inline-block;
-      border: 2px solid var(--ink);
-      padding: 2px 8px;
-      font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 700;
-      background: #F4F4F5;
-    }
-    .badge-ok { background: var(--green); }
-    .badge-warn { background: var(--yellow); }
-    .badge-err { background: var(--red); color: #fff; }
-    .badge-info { background: var(--cyan); }
-
-    .field { margin-bottom: 10px; }
-    .field label {
-      display: block;
-      font-size: 13px;
-      font-weight: 600;
       margin-bottom: 4px;
+      gap: 6px;
     }
     .field input[type="text"],
     .field input[type="password"],
@@ -230,54 +249,111 @@
     .field select,
     .field textarea {
       width: 100%;
-      border: 2px solid var(--ink);
-      background: #FFFDF7;
-      padding: 7px 9px;
-      font-size: 13.5px;
-      line-height: 1.5;
+      border: var(--border);
+      background: #FFFDF8;
+      color: var(--ink);
+      padding: 8px 10px;
+      font-size: 13px;
+      line-height: 1.45;
       font-family: var(--font-mono);
     }
-    .field textarea {
-      min-height: 68px;
-      resize: vertical;
+    .field input:focus,
+    .field select:focus,
+    .field textarea:focus {
+      outline: none;
+      background: #FFFFFF;
+      box-shadow: var(--shadow-sm);
     }
-    .hint {
-      font-size: 12px;
-      font-weight: 500;
-      line-height: 1.5;
-      color: var(--muted);
-      margin-top: 3px;
-    }
+    .field textarea { min-height: 76px; resize: vertical; }
     .checks {
       display: flex;
       flex-wrap: wrap;
-      gap: 14px;
+      gap: 10px 14px;
       margin-bottom: 12px;
-      background: #F4F4F5;
-      border: 2px solid var(--ink);
-      padding: 8px 10px;
+      background: var(--slab);
+      border: var(--border);
+      padding: 9px 11px;
     }
     .checks label {
       display: inline-flex;
       align-items: center;
       gap: 6px;
       font-size: 13px;
-      font-weight: 600;
+      font-weight: 700;
       cursor: pointer;
+    }
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 11px;
     }
     .row-actions {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
-      margin-top: 10px;
+      align-items: center;
+      margin-top: 12px;
     }
-    .result-box {
+    .inline-test {
+      display: flex;
+      gap: 8px;
+      align-items: stretch;
+    }
+    .inline-test input {
+      flex: 1;
+      min-width: 0;
+      border: var(--border);
+      background: #FFFDF8;
+      padding: 7px 9px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+    }
+
+    /* Badges */
+    .badge {
+      display: inline-block;
+      border: 1.5px solid var(--ink);
+      padding: 1px 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--slab);
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .badge-ok { background: var(--lime); color: #161614; }
+    .badge-info { background: var(--cyan); color: #161614; }
+    .badge-warn { background: #FFD166; color: #161614; }
+    .badge-err { background: var(--pink); color: #fff; }
+
+    /* Collapsible */
+    details.advanced {
       margin-top: 10px;
-      border: 2px solid var(--ink);
-      padding: 8px 10px;
+      border: 2px dashed var(--ink);
+      padding: 8px 11px;
+      background: #FAF9F5;
+    }
+    details.advanced summary {
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+    details.advanced[open] summary { margin-bottom: 10px; }
+    .guide-text {
+      font-size: 12.5px;
+      line-height: 1.65;
+      color: var(--ink);
+    }
+
+    /* Result box */
+    .result-box {
+      margin-top: 11px;
+      border: var(--border);
+      padding: 8px 11px;
       font-size: 13px;
       font-weight: 600;
-      background: #F4F4F5;
+      background: var(--slab);
       word-break: break-all;
       display: none;
     }
@@ -285,50 +361,45 @@
     .result-box.ok { background: #DCFCE7; }
     .result-box.err { background: #FEE2E2; }
 
-    details.advanced {
-      margin-top: 8px;
-      border: 2px dashed var(--ink);
-      padding: 8px 10px;
-      background: #FAFAFA;
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border: var(--border);
+      background: #fff;
     }
-    details.advanced summary {
-      cursor: pointer;
-      font-size: 13px;
-      font-weight: 600;
-    }
-
     table {
       width: 100%;
       border-collapse: collapse;
-      background: #fff;
       font-size: 13px;
     }
     th, td {
-      border: 2px solid var(--ink);
+      border-bottom: 1.5px solid var(--ink);
+      border-right: 1px solid #D6D3CB;
       padding: 8px 10px;
       text-align: left;
       vertical-align: top;
     }
+    th:last-child, td:last-child { border-right: none; }
+    tr:last-child td { border-bottom: none; }
     th {
-      background: var(--yellow);
-      font-weight: 700;
-      font-size: 13px;
+      background: var(--slab);
+      font-weight: 800;
+      font-size: 12px;
+      white-space: nowrap;
     }
-    .table-wrap {
-      overflow-x: auto;
-      border: var(--border);
-      box-shadow: var(--shadow);
-      background: #fff;
-    }
+    .rule-table td { vertical-align: middle; padding: 6px 8px; font-size: 12.5px; }
+    .empty-row td { text-align: center; color: var(--muted); padding: 18px 10px; font-weight: 700; }
+
+    /* Toast & Modal */
     .toast {
       position: fixed;
       right: 16px;
       bottom: 16px;
       background: var(--ink);
-      color: var(--yellow);
-      border: 3px solid var(--yellow);
+      color: var(--lime);
+      border: 2px solid var(--lime);
       box-shadow: var(--shadow);
-      padding: 10px 14px;
+      padding: 9px 14px;
       font-weight: 800;
       font-size: 13px;
       z-index: 9999;
@@ -337,7 +408,7 @@
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(24, 24, 27, 0.72);
+      background: rgba(22, 22, 20, 0.72);
       display: none;
       align-items: center;
       justify-content: center;
@@ -347,11 +418,129 @@
     .modal-backdrop.show { display: flex; }
     .modal {
       width: 100%;
-      max-width: 420px;
+      max-width: 400px;
       background: var(--card);
       border: var(--border);
-      box-shadow: 6px 6px 0 var(--yellow);
-      padding: 18px;
+      box-shadow: 5px 5px 0 var(--lime);
+      padding: 16px;
+    }
+
+    /* Mobile Responsive */
+    @media (max-width: 640px) {
+      .wrap { padding: 10px 10px 44px; }
+      .topbar {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 10px;
+        gap: 9px;
+      }
+      .topbar .actions {
+        display: grid;
+        grid-template-columns: 1.2fr 0.9fr 1fr;
+        gap: 6px;
+      }
+      .topbar .actions .btn { min-height: 38px; padding: 6px 8px; font-size: 12.5px; }
+      .tools-wrap .btn { width: 100%; }
+      .tools-menu { right: 0; left: auto; min-width: 170px; }
+
+      .tabs {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+      }
+      .tab-btn {
+        padding: 9px 4px;
+        font-size: 13px;
+        text-align: center;
+      }
+
+      .card { padding: 12px; }
+      .subtabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        padding-bottom: 10px;
+        margin-bottom: 12px;
+      }
+      .subtab-btn { padding: 6px 11px; font-size: 12.5px; }
+
+      .grid-2 { grid-template-columns: 1fr; gap: 0; }
+      .field input[type="text"],
+      .field input[type="password"],
+      .field input[type="url"],
+      .field input[type="number"],
+      .field select,
+      .field textarea,
+      .inline-test input {
+        font-size: 16px;
+        min-height: 40px;
+      }
+      .checks { gap: 10px; padding: 8px 10px; }
+      .checks label { min-height: 28px; }
+      .row-actions .btn { flex: 1; min-height: 40px; }
+      .inline-test { flex-direction: column; }
+      .inline-test .btn { min-height: 38px; }
+
+      .toast {
+        left: 12px;
+        right: 12px;
+        bottom: 14px;
+        text-align: center;
+      }
+
+      /* Mobile Card Tables */
+      .table-wrap { border: none; background: transparent; overflow-x: visible; }
+      table.resp-table,
+      table.resp-table tbody,
+      table.resp-table tr,
+      table.resp-table td { display: block; width: 100%; }
+      table.resp-table thead { display: none; }
+      table.resp-table tr {
+        background: #fff;
+        border: var(--border);
+        box-shadow: var(--shadow-sm);
+        margin-bottom: 10px;
+        padding: 4px 10px;
+      }
+      table.resp-table tr:last-child { margin-bottom: 0; }
+      table.resp-table td {
+        border: none;
+        border-bottom: 1px dashed #D6D3CB;
+        padding: 6px 0;
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+        text-align: right;
+        word-break: break-word;
+        max-width: none !important;
+      }
+      table.resp-table td:last-child { border-bottom: none; }
+      table.resp-table td::before {
+        content: attr(data-label);
+        font-size: 11px;
+        font-weight: 800;
+        color: var(--muted);
+        text-align: left;
+        flex-shrink: 0;
+        padding-top: 2px;
+      }
+      table.resp-table td.cell-block {
+        flex-direction: column;
+        align-items: stretch;
+        text-align: left;
+        gap: 4px;
+      }
+      table.resp-table tr.empty-row {
+        text-align: center;
+        padding: 16px;
+      }
+      table.resp-table tr.empty-row td {
+        justify-content: center;
+        text-align: center;
+        border: none;
+      }
+      table.resp-table tr.empty-row td::before { display: none; }
     }
   </style>
 </head>
@@ -359,360 +548,397 @@
   <div class="wrap">
     <header class="topbar">
       <div class="brand">
-        <div class="logo">FA</div>
-        <div class="title">
-          <h1>FUCK-ADHD // GO 后端管理台</h1>
-          <small id="serverInfo">加载系统状态中...</small>
+        <img src="/icon-192.png" alt="fuck-adhd" />
+        <div>
+          <div class="brand-title">管理后台</div>
+          <div class="inline-stats" id="inlineStats">--</div>
         </div>
       </div>
       <div class="actions">
-        <a href="/" class="btn">← 返回前端应用</a>
-        <button id="btnRefresh" class="btn btn-cyan">刷新数据</button>
-        <button id="btnTick" class="btn btn-primary">⚡ 立即触发提醒调度</button>
-        <button id="btnBackup" class="btn">⬇ SQLite 备份</button>
-        <button id="btnAuth" class="btn" style="display:none">🔑 Auth Token</button>
+        <a href="/" class="btn btn-slab">← 应用</a>
+        <button id="btnRefresh" class="btn" type="button">刷新</button>
+        <div class="tools-wrap">
+          <button id="btnTools" class="btn btn-primary" type="button">工具 ▾</button>
+          <div class="tools-menu" id="toolsMenu">
+            <button type="button" class="menu-item" id="btnTick">⚡ 触发调度</button>
+            <button type="button" class="menu-item" id="btnBackup">⬇ 备份 DB</button>
+            <a class="menu-item" href="/api/memos/export.md" download="fuck-adhd-memos.md">📄 导出 MD</a>
+            <button type="button" class="menu-item" id="btnAuth" style="display:none">🔑 Auth Token</button>
+          </div>
+        </div>
       </div>
     </header>
 
-    <section class="stats-grid" id="statsGrid">
-      <div class="stat-card"><div class="stat-label">运行状态</div><div class="stat-val" id="stUptime">--</div><div class="stat-sub" id="stDbPath">--</div></div>
-      <div class="stat-card"><div class="stat-label">碎片日记 (Memos)</div><div class="stat-val" id="stMemos">--</div><div class="stat-sub">实时 SQLite WAL</div></div>
-      <div class="stat-card"><div class="stat-label">待办 TODO (Open / Done)</div><div class="stat-val" id="stTodos">--</div><div class="stat-sub" id="stSse">SSE 在线: --</div></div>
-      <div class="stat-card"><div class="stat-label">社交分发记录 (失败数)</div><div class="stat-val" id="stSyns">--</div><div class="stat-sub">X / B站 / 网易云</div></div>
-      <div class="stat-card"><div class="stat-label">推送日志 (失败数)</div><div class="stat-val" id="stPush">--</div><div class="stat-sub">邮件轰炸 / 钉钉 / 微信</div></div>
-    </section>
-
-    <nav class="tabs">
-      <button class="tab-btn active" data-tab="channels">1. ADHD 痛感轰炸 (邮件 / 钉钉 / 微信)</button>
-      <button class="tab-btn" data-tab="posse">2. POSSE 社交分发 (X / B站 / 网易云)</button>
-      <button class="tab-btn" data-tab="history">3. 分发历史与失败重试</button>
-      <button class="tab-btn" data-tab="data">4. TODO 与日记快管</button>
+    <nav class="tabs" aria-label="主导航">
+      <button class="tab-btn active" data-tab="channels">提醒</button>
+      <button class="tab-btn" data-tab="posse">社交</button>
+      <button class="tab-btn" data-tab="records">记录</button>
     </nav>
 
-    <!-- TAB 1: POSSE -->
-    <section id="tab-posse" class="panel">
-      <div class="grid-3">
-        <!-- X -->
-        <div class="card">
-          <div class="card-head">
-            <h2 class="card-title">𝕏 (Twitter) 原生 OAuth 1.0a</h2>
-            <span class="badge" id="badge-x">--</span>
-          </div>
+    <!-- TAB 1: CHANNELS -->
+    <section id="tab-channels" class="panel active">
+      <div class="card">
+        <div class="subtabs" id="chSubtabs">
+          <button type="button" class="subtab-btn active" data-ch="rules">规则</button>
+          <button type="button" class="subtab-btn" data-ch="email"><span class="dot" id="dot-email"></span>邮件</button>
+          <button type="button" class="subtab-btn" data-ch="dingtalk"><span class="dot" id="dot-dingtalk"></span>钉钉</button>
+          <button type="button" class="subtab-btn" data-ch="wechat"><span class="dot" id="dot-wechat"></span>微信</button>
+          <button type="button" class="subtab-btn" data-ch="other"><span class="dot" id="dot-other"></span>其他</button>
+        </div>
+
+        <!-- Sub: Rules -->
+        <div class="subpanel active" id="ch-panel-rules">
           <div class="checks">
-            <label><input type="checkbox" id="x-enabled" /> 启用真实发帖</label>
-            <label><input type="checkbox" id="x-dryRun" /> DryRun 本地模拟</label>
+            <label><input type="checkbox" id="ch-esc-en" /> 递进升级</label>
+            <label><input type="checkbox" id="ch-esc-accel" /> Q1 加速</label>
+            <label><input type="checkbox" id="ch-esc-bypass-q1" checked /> Q1 穿透免打扰</label>
           </div>
-          <div class="field"><label>API Key (Consumer Key)</label><input type="password" id="x-apiKey" placeholder="OAuth 1.0a Consumer Key" /></div>
-          <div class="field"><label>API Secret (Consumer Secret)</label><input type="password" id="x-apiSecret" placeholder="OAuth 1.0a Consumer Secret" /></div>
-          <div class="field"><label>Access Token</label><input type="password" id="x-accessToken" placeholder="User Access Token" /></div>
-          <div class="field"><label>Access Secret</label><input type="password" id="x-accessSecret" placeholder="User Access Token Secret" /></div>
-          <div class="field"><label>代理地址 Proxy URL (可选)</label><input type="text" id="x-proxyUrl" placeholder="http://127.0.0.1:7890" /></div>
-          <details class="advanced">
-            <summary>30 秒获取 X (Twitter) OAuth 1.0a 四件套指引</summary>
-            <ol class="hint" style="margin:6px 0 0 18px;padding:0;">
-              <li>打开 developer.x.com → Projects & Apps → 选中或新建 App。</li>
-              <li>在 User authentication settings 中将权限设为 <strong>Read and write</strong>，Type 选 Web App / Native App。</li>
-              <li>进入 Keys and tokens：复制 Consumer Keys（API Key & Secret）和 Authentication Tokens（Access Token & Secret，带 Read and Write 权限）。</li>
-              <li>国内服务器建议填写本地代理 Proxy URL（支持原生多图直传，最多 4 张）。</li>
-            </ol>
-          </details>
-          <details class="advanced">
-            <summary>高级：自定义 Bridge Webhook 覆盖（留空则走原生直连）</summary>
-            <div class="field" style="margin-top:8px"><label>Bridge URL</label><input type="url" id="x-bridgeUrl" placeholder="https://your-bridge/publish" /></div>
-            <div class="field"><label>Bridge Bearer Token</label><input type="password" id="x-token" /></div>
-          </details>
+
+          <div class="grid-2">
+            <div class="field"><label>免打扰开始</label><input type="text" id="ch-esc-qs" placeholder="23:30" /></div>
+            <div class="field"><label>免打扰结束</label><input type="text" id="ch-esc-qe" placeholder="08:00" /></div>
+            <div class="field"><label>邮件启动次序</label><input type="number" min="1" max="5" id="ch-esc-start" value="1" /></div>
+            <div class="field"><label>Lv.3 封数</label><input type="number" min="1" max="5" id="ch-esc-burst" value="3" /></div>
+          </div>
+
           <div class="row-actions">
-            <button class="btn btn-primary" onclick="saveSyndication()">保存配置</button>
-            <button class="btn btn-cyan" onclick="verifyPlatform('x')">验证账号</button>
+            <button class="btn btn-primary" type="button" onclick="saveChannels()">保存</button>
+            <button class="btn btn-cyan" type="button" onclick="testChannels(false)">测普通</button>
+            <button class="btn btn-pink" type="button" onclick="testChannels(true)">测 Lv.3</button>
           </div>
-          <div class="field" style="margin-top:10px">
-            <label>测试发帖内容</label>
-            <div style="display:flex;gap:6px">
-              <input type="text" id="x-testText" value="[fuck-adhd] X 真实分发连通测试" />
-              <button class="btn btn-green" onclick="testPlatform('x')">发测试</button>
+
+          <details class="advanced">
+            <summary>象限规则</summary>
+            <div class="table-wrap">
+              <table class="rule-table">
+                <thead>
+                  <tr><th>象限</th><th>周期</th><th>通道</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><span class="badge badge-err">Q1</span></td><td class="mono">15M</td><td>全通道 · Lv.3</td></tr>
+                  <tr><td><span class="badge badge-ok">Q2</span></td><td class="mono">6H</td><td>弹窗 / 邮件 · Lv.2</td></tr>
+                  <tr><td><span class="badge badge-info">Q3</span></td><td class="mono">1H</td><td>弹窗 / 钉钉 · Lv.2</td></tr>
+                  <tr><td><span class="badge">Q4</span></td><td class="mono">3D 退避</td><td>仅弹窗 · Lv.1</td></tr>
+                </tbody>
+              </table>
             </div>
+          </details>
+        </div>
+
+        <!-- Sub: Email -->
+        <div class="subpanel" id="ch-panel-email">
+          <div class="checks">
+            <label><input type="checkbox" id="ch-email-en" /> 启用邮件提醒</label>
           </div>
+
+          <div class="preset-row">
+            <button class="btn btn-sm btn-slab" type="button" onclick="applyEmailPreset('smtp.qq.com', 465, true)">QQ</button>
+            <button class="btn btn-sm btn-slab" type="button" onclick="applyEmailPreset('smtp.163.com', 465, true)">163</button>
+            <button class="btn btn-sm btn-slab" type="button" onclick="applyEmailPreset('smtp.139.com', 465, true)">139</button>
+            <button class="btn btn-sm btn-slab" type="button" onclick="applyEmailPreset('smtp.gmail.com', 465, true)">Gmail</button>
+            <button class="btn btn-sm btn-slab" type="button" onclick="applyEmailPreset('smtp.office365.com', 587, true)">Outlook</button>
+          </div>
+
+          <div class="grid-2">
+            <div class="field"><label>SMTP Host</label><input type="text" id="ch-email-host" placeholder="smtp.139.com" /></div>
+            <div class="field"><label>端口</label><input type="number" id="ch-email-port" value="465" /></div>
+            <div class="field"><label>账号</label><input type="text" id="ch-email-user" placeholder="you@139.com" /></div>
+            <div class="field"><label>授权码</label><input type="password" id="ch-email-pass" placeholder="SMTP 授权码" /></div>
+          </div>
+          <div class="field">
+            <label>
+              <span>收件人</span>
+              <button class="btn btn-sm btn-slab" type="button" onclick="copyEmailUserToRecipient()">同账号</button>
+            </label>
+            <input type="text" id="ch-email-to" placeholder="逗号分隔多个邮箱" />
+          </div>
+
+          <details class="advanced">
+            <summary>高级</summary>
+            <div class="grid-2">
+              <div class="field"><label>发件人</label><input type="text" id="ch-email-from" placeholder="留空同账号" /></div>
+              <div class="field"><label>连发封数</label><input type="number" min="1" max="5" id="ch-email-burst" value="3" /></div>
+              <div class="field"><label>间隔(秒)</label><input type="number" min="1" max="10" id="ch-email-interval" value="2" /></div>
+              <div class="field" style="display:flex;align-items:center;padding-top:18px">
+                <label style="justify-content:flex-start;gap:6px;margin:0;cursor:pointer"><input type="checkbox" id="ch-email-tls" checked /> TLS/SSL</label>
+              </div>
+            </div>
+          </details>
+
+          <details class="advanced">
+            <summary>授权码指引</summary>
+            <div class="guide-text">
+              QQ / 163 / Gmail 均需在邮箱设置里开启 SMTP 并填入授权码（非登录密码）；139 邮箱填 <code>手机号@139.com</code> 可同步短信/微信提醒。
+            </div>
+          </details>
+
+          <div class="row-actions">
+            <button class="btn btn-primary" type="button" onclick="saveChannels()">保存</button>
+            <button class="btn btn-cyan" type="button" onclick="testSingleChannel('email')">测试邮件</button>
+          </div>
+          <div class="result-box" id="res-ch-email"></div>
+        </div>
+
+        <!-- Sub: DingTalk -->
+        <div class="subpanel" id="ch-panel-dingtalk">
+          <div class="checks">
+            <label><input type="checkbox" id="ch-ding-en" /> 启用钉钉</label>
+          </div>
+          <div class="field">
+            <label>Webhook URL</label>
+            <input type="url" id="ch-ding-url" placeholder="https://oapi.dingtalk.com/robot/send?..." />
+          </div>
+          <div class="grid-2">
+            <div class="field"><label>加签 Secret</label><input type="password" id="ch-ding-secret" placeholder="SEC..." /></div>
+            <div class="field"><label>@手机号</label><input type="text" id="ch-ding-mobiles" placeholder="逗号分隔" /></div>
+          </div>
+
+          <details class="advanced">
+            <summary>高级</summary>
+            <div class="checks" style="margin-bottom:0">
+              <label><input type="checkbox" id="ch-ding-atall" /> @所有人</label>
+              <label>连发 <input type="number" min="1" max="5" id="ch-ding-burst" value="3" style="width:54px;border:2px solid #161614;padding:2px 6px;" /></label>
+              <label>间隔(s) <input type="number" min="1" max="10" id="ch-ding-interval" value="2" style="width:54px;border:2px solid #161614;padding:2px 6px;" /></label>
+            </div>
+          </details>
+
+          <div class="row-actions">
+            <button class="btn btn-primary" type="button" onclick="saveChannels()">保存</button>
+            <button class="btn btn-cyan" type="button" onclick="testSingleChannel('dingtalk')">测试钉钉</button>
+          </div>
+          <div class="result-box" id="res-ch-dingtalk"></div>
+        </div>
+
+        <!-- Sub: WeChat -->
+        <div class="subpanel" id="ch-panel-wechat">
+          <div class="checks">
+            <label><input type="checkbox" id="ch-wechat-en" /> 个人微信</label>
+            <label><input type="checkbox" id="ch-wecom-en" /> 企业微信</label>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label>Provider</label>
+              <select id="ch-wechat-provider">
+                <option value="serverchan">Server酱</option>
+                <option value="pushplus">PushPlus</option>
+                <option value="wxpusher">WxPusher</option>
+              </select>
+            </div>
+            <div class="field"><label>Token</label><input type="password" id="ch-wechat-token" placeholder="SendKey / AppToken" /></div>
+          </div>
+          <div class="field"><label>UID / Topic</label><input type="text" id="ch-wechat-uid" placeholder="WxPusher 必填" /></div>
+
+          <div class="divider"></div>
+          <div class="grid-2">
+            <div class="field"><label>企微 Webhook</label><input type="url" id="ch-wecom-url" placeholder="https://qyapi.weixin.qq.com/..." /></div>
+            <div class="field"><label>企微 @手机号</label><input type="text" id="ch-wecom-mobiles" placeholder="逗号分隔" /></div>
+          </div>
+
+          <div class="row-actions">
+            <button class="btn btn-primary" type="button" onclick="saveChannels()">保存</button>
+            <button class="btn btn-cyan" type="button" onclick="testSingleChannel('wechat')">测试微信</button>
+          </div>
+          <div class="result-box" id="res-ch-wechat"></div>
+        </div>
+
+        <!-- Sub: Other -->
+        <div class="subpanel" id="ch-panel-other">
+          <div class="checks">
+            <label><input type="checkbox" id="ch-ntfy-en" /> ntfy</label>
+            <label><input type="checkbox" id="ch-gotify-en" /> Gotify</label>
+            <label><input type="checkbox" id="ch-feishu-en" /> 飞书</label>
+            <label><input type="checkbox" id="ch-wh-en" /> Webhook</label>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label>ntfy URL</label><input type="url" id="ch-ntfy-url" placeholder="https://ntfy.sh/topic" /></div>
+            <div class="field"><label>ntfy Token</label><input type="password" id="ch-ntfy-tok" /></div>
+            <div class="field"><label>Gotify URL</label><input type="url" id="ch-gotify-url" /></div>
+            <div class="field"><label>Gotify Token</label><input type="password" id="ch-gotify-tok" /></div>
+          </div>
+          <div class="field"><label>飞书 Webhook</label><input type="url" id="ch-feishu-url" /></div>
+          <div class="grid-2">
+            <div class="field"><label>Webhook URL</label><input type="url" id="ch-wh-url" /></div>
+            <div class="field"><label>Headers JSON</label><input type="text" id="ch-wh-hdr" placeholder='{"Authorization":"..."}' /></div>
+          </div>
+          <div class="row-actions">
+            <button class="btn btn-primary" type="button" onclick="saveChannels()">保存</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: POSSE -->
+    <section id="tab-posse" class="panel">
+      <div class="card">
+        <div class="subtabs" id="posseSubtabs">
+          <button type="button" class="subtab-btn active" data-plat="x">𝕏 <span class="badge" id="badge-x">--</span></button>
+          <button type="button" class="subtab-btn" data-plat="bilibili">B站 <span class="badge" id="badge-bilibili">--</span></button>
+          <button type="button" class="subtab-btn" data-plat="netease">网易云 <span class="badge" id="badge-netease">--</span></button>
+        </div>
+
+        <!-- X -->
+        <div class="subpanel active" id="plat-panel-x">
+          <div class="checks">
+            <label><input type="checkbox" id="x-enabled" /> 启用</label>
+            <label><input type="checkbox" id="x-dryRun" /> 模拟</label>
+          </div>
+          <div class="field">
+            <label><span>Cookie</span><span class="badge" id="detect-x">未填</span></label>
+            <textarea id="x-cookie" placeholder="auth_token=...; ct0=...;"></textarea>
+          </div>
+          <div class="field">
+            <label>Proxy URL</label>
+            <input type="text" id="x-proxyUrl" placeholder="http://127.0.0.1:7890" />
+          </div>
+          <div class="row-actions">
+            <button class="btn btn-primary" type="button" onclick="saveSyndication()">保存</button>
+            <button class="btn btn-cyan" type="button" onclick="verifyPlatform('x')">验证</button>
+          </div>
+          <details class="advanced">
+            <summary>测试发帖</summary>
+            <div class="inline-test">
+              <input type="text" id="x-testText" value="[fuck-adhd] X 连通测试" />
+              <button class="btn btn-primary" type="button" onclick="testPlatform('x')">发送</button>
+            </div>
+          </details>
+          <details class="advanced">
+            <summary>高级</summary>
+            <div class="grid-2">
+              <div class="field"><label>auth_token</label><input type="password" id="x-authToken" /></div>
+              <div class="field"><label>ct0</label><input type="password" id="x-ct0" /></div>
+              <div class="field"><label>API Key</label><input type="password" id="x-apiKey" /></div>
+              <div class="field"><label>API Secret</label><input type="password" id="x-apiSecret" /></div>
+              <div class="field"><label>Access Token</label><input type="password" id="x-accessToken" /></div>
+              <div class="field"><label>Access Secret</label><input type="password" id="x-accessSecret" /></div>
+              <div class="field"><label>Bridge URL</label><input type="url" id="x-bridgeUrl" /></div>
+              <div class="field"><label>Bridge Token</label><input type="password" id="x-token" /></div>
+            </div>
+          </details>
+          <details class="advanced">
+            <summary>Cookie 指引</summary>
+            <div class="guide-text">x.com → F12 → Application → Cookies，复制 <code>auth_token</code> 与 <code>ct0</code>。</div>
+          </details>
           <div class="result-box" id="res-x"></div>
         </div>
 
         <!-- Bilibili -->
-        <div class="card">
-          <div class="card-head">
-            <h2 class="card-title">哔哩哔哩动态 (Bilibili)</h2>
-            <span class="badge" id="badge-bilibili">--</span>
-          </div>
+        <div class="subpanel" id="plat-panel-bilibili">
           <div class="checks">
-            <label><input type="checkbox" id="bili-enabled" /> 启用真实发动态</label>
-            <label><input type="checkbox" id="bili-dryRun" /> DryRun 本地模拟</label>
+            <label><input type="checkbox" id="bili-enabled" /> 启用</label>
+            <label><input type="checkbox" id="bili-dryRun" /> 模拟</label>
           </div>
           <div class="field">
-            <label>完整 Cookie（推荐直接粘贴浏览器 Cookie）</label>
-            <textarea id="bili-cookie" placeholder="SESSDATA=...; bili_jct=...; DedeUserID=..."></textarea>
-            <div class="hint">自动提取其中的 SESSDATA 与 bili_jct；也可下方单独填写覆盖</div>
-            <div style="margin-top:6px"><span class="badge" id="detect-bilibili">等待粘贴 Cookie</span></div>
+            <label><span>Cookie</span><span class="badge" id="detect-bilibili">未填</span></label>
+            <textarea id="bili-cookie" placeholder="SESSDATA=...; bili_jct=...;"></textarea>
           </div>
-          <div class="field"><label>SESSDATA (可选覆盖)</label><input type="password" id="bili-sessdata" placeholder="留空则从上方 Cookie 提取" /></div>
-          <div class="field"><label>bili_jct / CSRF (可选覆盖)</label><input type="password" id="bili-biliJct" placeholder="留空则从上方 Cookie 提取" /></div>
-          <details class="advanced">
-            <summary>30 秒复制 B 站 Cookie 指引</summary>
-            <ol class="hint" style="margin:6px 0 0 18px;padding:0;">
-              <li>浏览器登录 <strong>t.bilibili.com</strong>，按 <code>F12</code> 打开开发者工具切到 Network（网络）。</li>
-              <li>刷新页面，点第一条接口请求，在 Request Headers 里整行复制 <code>Cookie:</code> 后面内容粘贴到上方即可（支持原生长文 + 最多 9 张配图直传）。</li>
-              <li>或切到 Application → Cookies → https://www.bilibili.com，分别复制 <code>SESSDATA</code> 和 <code>bili_jct</code>。</li>
-            </ol>
-          </details>
-          <details class="advanced">
-            <summary>高级：自定义 Bridge Webhook 覆盖（留空则走原生直连）</summary>
-            <div class="field" style="margin-top:8px"><label>Bridge URL</label><input type="url" id="bili-bridgeUrl" placeholder="https://your-bridge/publish" /></div>
-            <div class="field"><label>Bridge Bearer Token</label><input type="password" id="bili-token" /></div>
-          </details>
           <div class="row-actions">
-            <button class="btn btn-primary" onclick="saveSyndication()">保存配置</button>
-            <button class="btn btn-cyan" onclick="verifyPlatform('bilibili')">验证登录</button>
+            <button class="btn btn-primary" type="button" onclick="saveSyndication()">保存</button>
+            <button class="btn btn-cyan" type="button" onclick="verifyPlatform('bilibili')">验证</button>
           </div>
-          <div class="field" style="margin-top:10px">
-            <label>测试动态内容</label>
-            <div style="display:flex;gap:6px">
-              <input type="text" id="bili-testText" value="[fuck-adhd] B站动态连通性测试" />
-              <button class="btn btn-green" onclick="testPlatform('bilibili')">发测试</button>
+          <details class="advanced">
+            <summary>测试动态</summary>
+            <div class="inline-test">
+              <input type="text" id="bili-testText" value="[fuck-adhd] B站连通测试" />
+              <button class="btn btn-primary" type="button" onclick="testPlatform('bilibili')">发送</button>
             </div>
-          </div>
+          </details>
+          <details class="advanced">
+            <summary>高级</summary>
+            <div class="grid-2">
+              <div class="field"><label>SESSDATA</label><input type="password" id="bili-sessdata" /></div>
+              <div class="field"><label>bili_jct</label><input type="password" id="bili-biliJct" /></div>
+              <div class="field"><label>Bridge URL</label><input type="url" id="bili-bridgeUrl" /></div>
+              <div class="field"><label>Bridge Token</label><input type="password" id="bili-token" /></div>
+            </div>
+          </details>
+          <details class="advanced">
+            <summary>Cookie 指引</summary>
+            <div class="guide-text">t.bilibili.com → F12 → Network，复制请求头 <code>Cookie</code>。</div>
+          </details>
           <div class="result-box" id="res-bilibili"></div>
         </div>
 
         <!-- NetEase -->
-        <div class="card">
-          <div class="card-head">
-            <h2 class="card-title">网易云音乐动态 (WEAPI)</h2>
-            <span class="badge" id="badge-netease">--</span>
-          </div>
+        <div class="subpanel" id="plat-panel-netease">
           <div class="checks">
-            <label><input type="checkbox" id="ne-enabled" /> 启用真实发动态</label>
-            <label><input type="checkbox" id="ne-dryRun" /> DryRun 本地模拟</label>
+            <label><input type="checkbox" id="ne-enabled" /> 启用</label>
+            <label><input type="checkbox" id="ne-dryRun" /> 模拟</label>
           </div>
           <div class="field">
-            <label>完整 Cookie（推荐直接粘贴浏览器 Cookie）</label>
+            <label><span>Cookie</span><span class="badge" id="detect-netease">未填</span></label>
             <textarea id="ne-cookie" placeholder="MUSIC_U=...; __csrf=...;"></textarea>
-            <div class="hint">自动提取 MUSIC_U 与 __csrf，本地 AES+RSA WEAPI 加密签名</div>
-            <div style="margin-top:6px"><span class="badge" id="detect-netease">等待粘贴 Cookie</span></div>
           </div>
-          <div class="field"><label>MUSIC_U (可选覆盖)</label><input type="password" id="ne-musicU" placeholder="留空则从上方 Cookie 提取" /></div>
-          <div class="field"><label>__csrf (可选覆盖)</label><input type="password" id="ne-csrf" placeholder="留空则从上方 Cookie 提取" /></div>
-          <details class="advanced">
-            <summary>30 秒复制网易云音乐 Cookie 指引</summary>
-            <ol class="hint" style="margin:6px 0 0 18px;padding:0;">
-              <li>浏览器登录 <strong>music.163.com</strong>，按 <code>F12</code> 打开开发者工具 → Network（网络）。</li>
-              <li>随便点开一首歌或刷新页面，复制任意 <code>music.163.com</code> 请求头里的 <code>Cookie</code> 整段粘贴到上方（或者在 Application → Cookies 中复制 <code>MUSIC_U</code> 与 <code>__csrf</code>）。</li>
-              <li>保存后点「验证登录」确认昵称；发送纯文本动态直连生效，带图需配 Bridge 转发。</li>
-            </ol>
-          </details>
-          <details class="advanced">
-            <summary>高级：自定义 Bridge Webhook 覆盖（留空则走原生直连）</summary>
-            <div class="field" style="margin-top:8px"><label>Bridge URL</label><input type="url" id="ne-bridgeUrl" placeholder="https://your-bridge/publish" /></div>
-            <div class="field"><label>Bridge Bearer Token</label><input type="password" id="ne-token" /></div>
-          </details>
           <div class="row-actions">
-            <button class="btn btn-primary" onclick="saveSyndication()">保存配置</button>
-            <button class="btn btn-cyan" onclick="verifyPlatform('netease')">验证登录</button>
+            <button class="btn btn-primary" type="button" onclick="saveSyndication()">保存</button>
+            <button class="btn btn-cyan" type="button" onclick="verifyPlatform('netease')">验证</button>
           </div>
-          <div class="field" style="margin-top:10px">
-            <label>测试动态内容</label>
-            <div style="display:flex;gap:6px">
-              <input type="text" id="ne-testText" value="[fuck-adhd] 网易云动态连通性测试" />
-              <button class="btn btn-green" onclick="testPlatform('netease')">发测试</button>
+          <details class="advanced">
+            <summary>测试动态</summary>
+            <div class="inline-test">
+              <input type="text" id="ne-testText" value="[fuck-adhd] 网易云连通测试" />
+              <button class="btn btn-primary" type="button" onclick="testPlatform('netease')">发送</button>
             </div>
-          </div>
+          </details>
+          <details class="advanced">
+            <summary>高级</summary>
+            <div class="grid-2">
+              <div class="field"><label>MUSIC_U</label><input type="password" id="ne-musicU" /></div>
+              <div class="field"><label>__csrf</label><input type="password" id="ne-csrf" /></div>
+              <div class="field"><label>Bridge URL</label><input type="url" id="ne-bridgeUrl" /></div>
+              <div class="field"><label>Bridge Token</label><input type="password" id="ne-token" /></div>
+            </div>
+          </details>
+          <details class="advanced">
+            <summary>Cookie 指引</summary>
+            <div class="guide-text">music.163.com → F12 → Network，复制请求头 <code>Cookie</code>。</div>
+          </details>
           <div class="result-box" id="res-netease"></div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 2: SYNDICATION HISTORY -->
-    <section id="tab-history" class="panel">
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>平台</th>
-              <th>状态</th>
-              <th>日记片段 (Memo)</th>
-              <th>远端链接 / 错误详情</th>
-              <th>更新时间</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody id="synTableBody">
-            <tr><td colspan="7">加载中...</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- TAB 3: CHANNELS & PUSH LOGS -->
-    <section id="tab-channels" class="panel active">
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head">
-            <h2 class="card-title">ADHD 痛感提醒与轰炸通道</h2>
-            <div class="actions">
-              <button class="btn btn-cyan" onclick="testChannels(false)">普通测试</button>
-              <button class="btn btn-red" onclick="testChannels(true)">🔥 模拟 Lv.3 轰炸测试</button>
-              <button class="btn btn-primary" onclick="saveChannels()">保存通道</button>
-            </div>
-          </div>
-
-          <div class="checks">
-            <label><input type="checkbox" id="ch-email-en" /> 📧 邮件轰炸</label>
-            <label><input type="checkbox" id="ch-ding-en" /> 📱 钉钉强提醒</label>
-            <label><input type="checkbox" id="ch-wechat-en" /> 💬 个人微信</label>
-            <label><input type="checkbox" id="ch-wecom-en" /> 企业微信</label>
-            <label><input type="checkbox" id="ch-esc-en" /> 递进轰炸策略</label>
-            <label><input type="checkbox" id="ch-esc-accel" /> 忽略自动加速</label>
-          </div>
-
-          <div style="border:2px solid var(--ink);background:#FEF08A;padding:10px;margin-bottom:12px;">
-            <strong style="font-size:14px;">🔥 ADHD 递进升级策略（痛感防拖延）</strong>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
-              <div class="field" style="margin:0"><label>第几次提醒启动邮件轰炸 (1~5)</label><input type="number" min="1" max="5" id="ch-esc-start" value="1" /></div>
-              <div class="field" style="margin:0"><label>Lv.3 邮件连发轰炸封数 (1~5)</label><input type="number" min="1" max="5" id="ch-esc-burst" value="3" /></div>
-              <div class="field" style="margin:0"><label>免打扰开始 (可选 HH:MM)</label><input type="text" id="ch-esc-qs" placeholder="23:30" /></div>
-              <div class="field" style="margin:0"><label>免打扰结束 (可选 HH:MM)</label><input type="text" id="ch-esc-qe" placeholder="08:00" /></div>
-            </div>
-          </div>
-
-          <div style="border:2px solid var(--ink);padding:10px;margin-bottom:12px;background:#FFF;">
-            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;">
-              <strong style="font-size:14px;">📧 SMTP 邮件轰炸（独立 Message-ID + 高优先级 HTML）</strong>
-              <button class="btn btn-red" onclick="testSingleChannel('email')">📧 立即测试邮箱轰炸</button>
-            </div>
-            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
-              <button class="btn" type="button" onclick="applyEmailPreset('smtp.qq.com', 465, true)">QQ邮箱 (465)</button>
-              <button class="btn" type="button" onclick="applyEmailPreset('smtp.163.com', 465, true)">163邮箱 (465)</button>
-              <button class="btn" type="button" onclick="applyEmailPreset('smtp.gmail.com', 465, true)">Gmail (465)</button>
-              <button class="btn" type="button" onclick="applyEmailPreset('smtp.office365.com', 587, true)">Outlook (587)</button>
-            </div>
-            <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:8px;">
-              <div class="field"><label>SMTP Host</label><input type="text" id="ch-email-host" placeholder="smtp.qq.com / smtp.163.com" /></div>
-              <div class="field"><label>Port (465 SSL / 587 STARTTLS)</label><input type="number" id="ch-email-port" value="465" /></div>
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-              <div class="field"><label>邮箱账号 Username</label><input type="text" id="ch-email-user" placeholder="you@qq.com" /></div>
-              <div class="field"><label>SMTP 授权码 / Password</label><input type="password" id="ch-email-pass" placeholder="授权码非登录密码" /></div>
-              <div class="field"><label>发件人 From（留空同账号）</label><input type="text" id="ch-email-from" placeholder="you@qq.com" /></div>
-              <div class="field"><label>收件人 To（逗号分隔多邮箱）</label><input type="text" id="ch-email-to" placeholder="you@qq.com, phone@139.com" /></div>
-            </div>
-            <div class="checks" style="margin-bottom:0">
-              <label><input type="checkbox" id="ch-email-tls" checked /> 启用 TLS/SSL</label>
-              <label>连发封数 (1~5) <input type="number" min="1" max="5" id="ch-email-burst" value="3" style="width:56px;border:2px solid #18181B;padding:2px 6px;" /></label>
-              <label>间隔(秒) <input type="number" min="1" max="10" id="ch-email-interval" value="2" style="width:56px;border:2px solid #18181B;padding:2px 6px;" /></label>
-            </div>
-            <div class="result-box" id="res-ch-email"></div>
-          </div>
-
-          <div style="border:2px solid var(--ink);padding:10px;margin-bottom:12px;background:#FFF;">
-            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;">
-              <strong style="font-size:14px;">📱 钉钉机器人连发轰炸（加签 + @手机号 + 自动 @All）</strong>
-              <button class="btn btn-red" onclick="testSingleChannel('dingtalk')">📱 立即测试钉钉轰炸</button>
-            </div>
-            <div class="hint" style="margin-top:4px;">钉钉群设置 → 智能群助手 → 添加「自定义」机器人 → 安全设置勾选「加签」复制 Webhook 和 SEC 密钥即可。</div>
-            <div class="field" style="margin-top:8px"><label>钉钉 Webhook URL</label><input type="url" id="ch-ding-url" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..." /></div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-              <div class="field"><label>加签 Secret (SEC...)</label><input type="password" id="ch-ding-secret" placeholder="SEC..." /></div>
-              <div class="field"><label>@手机号（逗号分隔）</label><input type="text" id="ch-ding-mobiles" placeholder="13800138000" /></div>
-            </div>
-            <div class="checks" style="margin-bottom:0">
-              <label><input type="checkbox" id="ch-ding-atall" /> 每次均 @所有人 (atAll)</label>
-              <label>连发条数 (1~5) <input type="number" min="1" max="5" id="ch-ding-burst" value="3" style="width:56px;border:2px solid #18181B;padding:2px 6px;" /></label>
-              <label>间隔(秒) <input type="number" min="1" max="10" id="ch-ding-interval" value="2" style="width:56px;border:2px solid #18181B;padding:2px 6px;" /></label>
-            </div>
-            <div class="result-box" id="res-ch-dingtalk"></div>
-          </div>
-
-          <div style="border:2px solid var(--ink);padding:10px;margin-bottom:12px;background:#FFF;">
-            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;">
-              <strong style="font-size:14px;">💬 微信提醒（个人微信推送 + 企业微信群 @人）</strong>
-              <button class="btn btn-cyan" onclick="testSingleChannel('wechat')">💬 立即测试个人微信</button>
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
-              <div class="field">
-                <label>个人微信通道 Provider</label>
-                <select id="ch-wechat-provider">
-                  <option value="serverchan">Server酱 (sctapi.ftqq.com)</option>
-                  <option value="pushplus">PushPlus (pushplus.plus)</option>
-                  <option value="wxpusher">WxPusher (wxpusher.zjiecode.com)</option>
-                </select>
-              </div>
-              <div class="field"><label>SendKey / AppToken</label><input type="password" id="ch-wechat-token" placeholder="SCT... / Token" /></div>
-            </div>
-            <div class="field"><label>目标 UID / Topic（WxPusher 必填 UID；PushPlus 可填群组号）</label><input type="text" id="ch-wechat-uid" placeholder="UID_xxx" /></div>
-            <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;">
-              <div class="field"><label>企业微信 Webhook URL</label><input type="url" id="ch-wecom-url" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." /></div>
-              <div class="field"><label>企业微信 @手机号</label><input type="text" id="ch-wecom-mobiles" placeholder="13800138000" /></div>
-            </div>
-            <div class="result-box" id="res-ch-wechat"></div>
-          </div>
-
-          <details class="advanced">
-            <summary>其他推送通道：ntfy / Gotify / 飞书 / 通用 Webhook</summary>
-            <div class="checks" style="margin-top:8px">
-              <label><input type="checkbox" id="ch-ntfy-en" /> ntfy</label>
-              <label><input type="checkbox" id="ch-gotify-en" /> Gotify</label>
-              <label><input type="checkbox" id="ch-feishu-en" /> 飞书机器人</label>
-              <label><input type="checkbox" id="ch-wh-en" /> 通用 Webhook</label>
-            </div>
-            <div class="field"><label>ntfy Topic URL</label><input type="url" id="ch-ntfy-url" placeholder="https://ntfy.sh/my-adhd-topic" /></div>
-            <div class="field"><label>ntfy Bearer Token (可选)</label><input type="password" id="ch-ntfy-tok" /></div>
-            <div class="field"><label>Gotify URL</label><input type="url" id="ch-gotify-url" placeholder="https://gotify.example.com" /></div>
-            <div class="field"><label>Gotify App Token</label><input type="password" id="ch-gotify-tok" /></div>
-            <div class="field"><label>飞书 Webhook URL</label><input type="url" id="ch-feishu-url" /></div>
-            <div class="field"><label>通用 Webhook URL</label><input type="url" id="ch-wh-url" /></div>
-            <div class="field"><label>通用 Webhook Headers (JSON)</label><input type="text" id="ch-wh-hdr" placeholder='{"Authorization":"Bearer ..."}' /></div>
-          </details>
+    <!-- TAB 3: RECORDS -->
+    <section id="tab-records" class="panel">
+      <div class="card">
+        <div class="subtabs" id="recSubtabs">
+          <button type="button" class="subtab-btn active" data-rec="push">推送 <span class="badge" id="cnt-push">0</span></button>
+          <button type="button" class="subtab-btn" data-rec="syn">分发 <span class="badge" id="cnt-syn">0</span></button>
+          <button type="button" class="subtab-btn" data-rec="todos">待办 <span class="badge" id="cnt-todos">0</span></button>
+          <button type="button" class="subtab-btn" data-rec="memos">随手记 <span class="badge" id="cnt-memos">0</span></button>
         </div>
 
-        <div class="card">
-          <div class="card-head">
-            <h2 class="card-title">最近推送日志 (Push Logs)</h2>
-            <button class="btn" onclick="loadPushLogs()">刷新日志</button>
-          </div>
-          <div class="table-wrap" style="box-shadow:none; max-height:600px; overflow:auto">
-            <table>
-              <thead>
-                <tr><th>ID</th><th>TODO</th><th>通道</th><th>结果</th><th>详情</th><th>时间</th></tr>
-              </thead>
-              <tbody id="pushLogsBody"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 4: DATA MANAGEMENT -->
-    <section id="tab-data" class="panel">
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head">
-            <h2 class="card-title">TODO 队列快管</h2>
-            <button class="btn" onclick="loadTodosMemos()">刷新</button>
-          </div>
-          <div class="table-wrap" style="box-shadow:none; max-height:520px; overflow:auto">
-            <table>
-              <thead><tr><th>ID</th><th>内容</th><th>状态/频率</th><th>操作</th></tr></thead>
-              <tbody id="todosBody"></tbody>
+        <div class="subpanel active" id="rec-panel-push">
+          <div class="table-wrap">
+            <table class="resp-table">
+              <thead><tr><th>ID</th><th>待办</th><th>通道</th><th>结果</th><th>详情</th><th>时间</th></tr></thead>
+              <tbody id="pushLogsBody"><tr class="empty-row"><td colspan="6">加载中…</td></tr></tbody>
             </table>
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-head">
-            <h2 class="card-title">最近碎片日记 (Memos)</h2>
-            <a class="btn" href="/api/memos/export.md" download="fuck-adhd-memos.md">导出 MD</a>
+        <div class="subpanel" id="rec-panel-syn">
+          <div class="table-wrap">
+            <table class="resp-table">
+              <thead><tr><th>ID</th><th>平台</th><th>状态</th><th>内容</th><th>链接 / 错误</th><th>时间</th><th>操作</th></tr></thead>
+              <tbody id="synTableBody"><tr class="empty-row"><td colspan="7">加载中…</td></tr></tbody>
+            </table>
           </div>
-          <div class="table-wrap" style="box-shadow:none; max-height:520px; overflow:auto">
-            <table>
+        </div>
+
+        <div class="subpanel" id="rec-panel-todos">
+          <div class="table-wrap">
+            <table class="resp-table">
+              <thead><tr><th>ID</th><th>待办</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="todosBody"><tr class="empty-row"><td colspan="4">加载中…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="subpanel" id="rec-panel-memos">
+          <div class="table-wrap">
+            <table class="resp-table">
               <thead><tr><th>ID</th><th>正文</th><th>时间</th><th>操作</th></tr></thead>
-              <tbody id="memosBody"></tbody>
+              <tbody id="memosBody"><tr class="empty-row"><td colspan="4">加载中…</td></tr></tbody>
             </table>
           </div>
         </div>
@@ -723,15 +949,13 @@
   <!-- AUTH MODAL -->
   <div class="modal-backdrop" id="authModal">
     <div class="modal">
-      <h2 style="margin-top:0;font-weight:900">🔑 输入管理 Auth Token</h2>
-      <p style="font-size:13px;font-weight:700">当前后端开启了 `AUTH_TOKEN` 鉴权。请输入令牌以继续访问管理接口。</p>
+      <h2 style="margin:0 0 10px;font-weight:800;font-size:16px">🔑 Auth Token</h2>
       <div class="field">
-        <label>AUTH_TOKEN</label>
-        <input type="password" id="authTokenInput" placeholder="输入 Bearer Token" />
+        <input type="password" id="authTokenInput" placeholder="输入 AUTH_TOKEN" />
       </div>
       <div class="row-actions" style="justify-content:flex-end">
-        <button class="btn" onclick="closeAuthModal()">取消</button>
-        <button class="btn btn-primary" onclick="submitAuthToken()">保存并验证</button>
+        <button class="btn" type="button" onclick="closeAuthModal()">取消</button>
+        <button class="btn btn-primary" type="button" onclick="submitAuthToken()">保存</button>
       </div>
     </div>
   </div>
@@ -760,7 +984,7 @@
       el.textContent = msg;
       el.style.display = 'block';
       clearTimeout(window.__toastTimer);
-      window.__toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3200);
+      window.__toastTimer = setTimeout(() => { el.style.display = 'none'; }, 2400);
     }
     async function api(path, opts = {}) {
       const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
@@ -769,14 +993,12 @@
       const res = await fetch(path, Object.assign({}, opts, { headers }));
       if (res.status === 401) {
         openAuthModal();
-        throw new Error('需要 Auth Token (401)');
+        throw new Error('401');
       }
       const text = await res.text();
       let data = {};
       try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
-      if (!res.ok) {
-        throw new Error(data.error || ('HTTP ' + res.status));
-      }
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
       return data;
     }
 
@@ -788,13 +1010,19 @@
       document.getElementById('authModal').classList.remove('show');
     }
     async function submitAuthToken() {
-      const tok = document.getElementById('authTokenInput').value.trim();
-      setToken(tok);
+      setToken(document.getElementById('authTokenInput').value.trim());
       closeAuthModal();
       await loadAll();
     }
 
-    // Tabs
+    const btnTools = document.getElementById('btnTools');
+    const toolsMenu = document.getElementById('toolsMenu');
+    btnTools.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toolsMenu.classList.toggle('show');
+    });
+    document.addEventListener('click', () => toolsMenu.classList.remove('show'));
+
     document.querySelectorAll('.tab-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
@@ -804,17 +1032,39 @@
       });
     });
 
+    function bindSubtabs(groupId, dataAttr, panelPrefix) {
+      const group = document.getElementById(groupId);
+      if (!group) return;
+      const btns = group.querySelectorAll('.subtab-btn');
+      btns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          btns.forEach(b => b.classList.remove('active'));
+          group.parentElement.querySelectorAll('.subpanel').forEach(p => {
+            if (p.id.startsWith(panelPrefix)) p.classList.remove('active');
+          });
+          btn.classList.add('active');
+          document.getElementById(panelPrefix + btn.dataset[dataAttr]).classList.add('active');
+        });
+      });
+    }
+    bindSubtabs('chSubtabs', 'ch', 'ch-panel-');
+    bindSubtabs('posseSubtabs', 'plat', 'plat-panel-');
+    bindSubtabs('recSubtabs', 'rec', 'rec-panel-');
+
     function fmtTime(ms) {
       if (!ms) return '-';
       const d = new Date(ms);
-      return d.toLocaleString('zh-CN', { hour12: false });
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mi = String(d.getMinutes()).padStart(2, '0');
+      return `${mm}-${dd} ${hh}:${mi}`;
     }
     function fmtUptime(sec) {
       if (sec == null) return '--';
       const h = Math.floor(sec / 3600);
       const m = Math.floor((sec % 3600) / 60);
-      const s = sec % 60;
-      return `${h}h ${m}m ${s}s`;
+      return h > 0 ? `${h}h${m}m` : `${m}m`;
     }
     function esc(str) {
       return String(str || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -828,27 +1078,46 @@
       if (m >= 60) return Math.floor(m / 60) + 'H' + (m % 60) + 'M';
       return m + 'M';
     }
-
+    function fmtDueDate(ms) {
+      if (!ms) return '';
+      const d = new Date(ms);
+      return `${d.getMonth() + 1}/${d.getDate()}`;
+    }
     function setBadge(id, enabled, dryRun, hasBridge) {
       const el = document.getElementById(id);
-      if (hasBridge) { el.className = 'badge badge-info'; el.textContent = 'Bridge 转发'; }
-      else if (dryRun) { el.className = 'badge badge-warn'; el.textContent = 'DryRun 模拟'; }
-      else if (enabled) { el.className = 'badge badge-ok'; el.textContent = '原生已启用'; }
-      else { el.className = 'badge'; el.textContent = '未启用'; }
+      if (hasBridge) { el.className = 'badge badge-info'; el.textContent = 'Bridge'; }
+      else if (dryRun) { el.className = 'badge badge-warn'; el.textContent = '模拟'; }
+      else if (enabled) { el.className = 'badge badge-ok'; el.textContent = '开'; }
+      else { el.className = 'badge'; el.textContent = '关'; }
+    }
+    function setDot(id, on) {
+      const el = document.getElementById(id);
+      if (el) el.className = 'dot' + (on ? ' on' : '');
+    }
+    function showResultBox(id, ok, html) {
+      const box = document.getElementById('res-' + id);
+      if (!box) return;
+      box.className = 'result-box show ' + (ok ? 'ok' : 'err');
+      box.innerHTML = html;
     }
 
     async function loadOverview() {
       const ov = await api('/api/admin/overview');
-      document.getElementById('btnAuth').style.display = ov.auth_required ? 'inline-flex' : 'none';
-      document.getElementById('serverInfo').textContent =
-        `Listen: ${ov.listen_addr} | Auth: ${ov.auth_required ? '已开启' : '未开启'} | Started: ${fmtTime(ov.started_at)}`;
-      document.getElementById('stUptime').textContent = fmtUptime(ov.uptime_sec);
-      document.getElementById('stDbPath').textContent = ov.db_path || '-';
-      document.getElementById('stMemos').textContent = ov.stats.memos_count;
-      document.getElementById('stTodos').textContent = `${ov.stats.todos_open_count} / ${ov.stats.todos_done_count}`;
-      document.getElementById('stSse').textContent = `SSE 在线连接: ${ov.sse_clients}`;
-      document.getElementById('stSyns').textContent = `${ov.stats.syndications_count} (${ov.stats.syndications_fail_count} 失败)`;
-      document.getElementById('stPush').textContent = `${ov.stats.push_logs_count} (${ov.stats.push_logs_fail_count} 失败)`;
+      document.getElementById('btnAuth').style.display = ov.auth_required ? 'flex' : 'none';
+      document.getElementById('inlineStats').textContent =
+        `${fmtUptime(ov.uptime_sec)} · 待办 ${ov.stats.todos_open_count} · 记 ${ov.stats.memos_count} · SSE ${ov.sse_clients}`;
+      const pushEl = document.getElementById('cnt-push');
+      pushEl.textContent = ov.stats.push_logs_fail_count > 0
+        ? `${ov.stats.push_logs_count}/${ov.stats.push_logs_fail_count}!`
+        : `${ov.stats.push_logs_count}`;
+      pushEl.className = 'badge' + (ov.stats.push_logs_fail_count > 0 ? ' badge-err' : '');
+      const synEl = document.getElementById('cnt-syn');
+      synEl.textContent = ov.stats.syndications_fail_count > 0
+        ? `${ov.stats.syndications_count}/${ov.stats.syndications_fail_count}!`
+        : `${ov.stats.syndications_count}`;
+      synEl.className = 'badge' + (ov.stats.syndications_fail_count > 0 ? ' badge-err' : '');
+      document.getElementById('cnt-todos').textContent = `${ov.stats.todos_open_count}/${ov.stats.todos_done_count}`;
+      document.getElementById('cnt-memos').textContent = `${ov.stats.memos_count}`;
     }
 
     async function loadSyndicationConfig() {
@@ -857,6 +1126,9 @@
       const x = cfg.x || {}, b = cfg.bilibili || {}, n = cfg.netease || {};
       document.getElementById('x-enabled').checked = !!x.enabled;
       document.getElementById('x-dryRun').checked = !!x.dryRun;
+      document.getElementById('x-cookie').value = x.cookie || '';
+      document.getElementById('x-authToken').value = x.authToken || '';
+      document.getElementById('x-ct0').value = x.ct0 || '';
       document.getElementById('x-apiKey').value = x.apiKey || '';
       document.getElementById('x-apiSecret').value = x.apiSecret || '';
       document.getElementById('x-accessToken').value = x.accessToken || '';
@@ -898,60 +1170,51 @@
       });
       return out;
     }
-
-    function updateCookieDetectors() {
-      const bRaw = document.getElementById('bili-cookie').value.trim();
-      const bSess = document.getElementById('bili-sessdata').value.trim();
-      const bJct = document.getElementById('bili-biliJct').value.trim();
-      const bMap = parseCookieObj(bRaw);
-      const bEl = document.getElementById('detect-bilibili');
-      if (bRaw === '[REDACTED]' || bSess === '[REDACTED]' || bJct === '[REDACTED]') {
-        bEl.className = 'badge badge-info';
-        bEl.textContent = '已保存凭证（脱敏显示）';
-      } else {
-        const hasSess = !!(bSess || bMap.SESSDATA);
-        const hasJct = !!(bJct || bMap.bili_jct);
-        if (hasSess && hasJct) {
-          bEl.className = 'badge badge-ok';
-          bEl.textContent = '✓ 已检测到 SESSDATA + bili_jct';
-        } else if (hasSess || hasJct) {
-          bEl.className = 'badge badge-warn';
-          bEl.textContent = `缺少: ${hasSess ? 'bili_jct' : 'SESSDATA'}`;
-        } else {
-          bEl.className = 'badge';
-          bEl.textContent = '未检测到 SESSDATA / bili_jct';
-        }
+    function updatePairDetector(elId, raw, valA, keyA, valB, keyB) {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      if (raw === '[REDACTED]' || valA === '[REDACTED]' || valB === '[REDACTED]') {
+        el.className = 'badge badge-info';
+        el.textContent = '已保存';
+        return;
       }
-
-      const nRaw = document.getElementById('ne-cookie').value.trim();
-      const nU = document.getElementById('ne-musicU').value.trim();
-      const nCsrf = document.getElementById('ne-csrf').value.trim();
-      const nMap = parseCookieObj(nRaw);
-      const nEl = document.getElementById('detect-netease');
-      if (nRaw === '[REDACTED]' || nU === '[REDACTED]' || nCsrf === '[REDACTED]') {
-        nEl.className = 'badge badge-info';
-        nEl.textContent = '已保存凭证（脱敏显示）';
+      const map = parseCookieObj(raw);
+      const hasA = !!(valA || map[keyA]);
+      const hasB = !!(valB || map[keyB]);
+      if (hasA && hasB) {
+        el.className = 'badge badge-ok';
+        el.textContent = '✓ 就绪';
+      } else if (hasA || hasB) {
+        el.className = 'badge badge-warn';
+        el.textContent = `缺 ${hasA ? keyB : keyA}`;
       } else {
-        const hasU = !!(nU || nMap.MUSIC_U);
-        const hasCsrf = !!(nCsrf || nMap.__csrf);
-        if (hasU && hasCsrf) {
-          nEl.className = 'badge badge-ok';
-          nEl.textContent = '✓ 已检测到 MUSIC_U + __csrf';
-        } else if (hasU || hasCsrf) {
-          nEl.className = 'badge badge-warn';
-          nEl.textContent = `缺少: ${hasU ? '__csrf' : 'MUSIC_U'}`;
-        } else {
-          nEl.className = 'badge';
-          nEl.textContent = '未检测到 MUSIC_U / __csrf';
-        }
+        el.className = 'badge';
+        el.textContent = '未填';
       }
     }
+    function updateCookieDetectors() {
+      updatePairDetector('detect-x',
+        document.getElementById('x-cookie').value.trim(),
+        document.getElementById('x-authToken').value.trim(), 'auth_token',
+        document.getElementById('x-ct0').value.trim(), 'ct0');
+      updatePairDetector('detect-bilibili',
+        document.getElementById('bili-cookie').value.trim(),
+        document.getElementById('bili-sessdata').value.trim(), 'SESSDATA',
+        document.getElementById('bili-biliJct').value.trim(), 'bili_jct');
+      updatePairDetector('detect-netease',
+        document.getElementById('ne-cookie').value.trim(),
+        document.getElementById('ne-musicU').value.trim(), 'MUSIC_U',
+        document.getElementById('ne-csrf').value.trim(), '__csrf');
+    }
 
-    function readSyndicationForm() {
-      return {
+    async function saveSyndication() {
+      const payload = {
         x: {
           enabled: document.getElementById('x-enabled').checked,
           dryRun: document.getElementById('x-dryRun').checked,
+          cookie: document.getElementById('x-cookie').value.trim(),
+          authToken: document.getElementById('x-authToken').value.trim(),
+          ct0: document.getElementById('x-ct0').value.trim(),
           apiKey: document.getElementById('x-apiKey').value.trim(),
           apiSecret: document.getElementById('x-apiSecret').value.trim(),
           accessToken: document.getElementById('x-accessToken').value.trim(),
@@ -979,29 +1242,19 @@
           token: document.getElementById('ne-token').value.trim(),
         }
       };
-    }
-
-    async function saveSyndication() {
-      const payload = readSyndicationForm();
       await api('/api/settings/syndication', { method: 'PUT', body: JSON.stringify(payload) });
       await loadSyndicationConfig();
-      showToast('POSSE 分发配置已保存');
-    }
-
-    function showResultBox(platform, ok, html) {
-      const box = document.getElementById('res-' + platform);
-      box.className = 'result-box show ' + (ok ? 'ok' : 'err');
-      box.innerHTML = html;
+      showToast('已保存');
     }
 
     async function verifyPlatform(platform) {
       try {
         await saveSyndication();
-        showResultBox(platform, true, '⏳ 正在验证凭据...');
+        showResultBox(platform, true, '⏳ 验证中…');
         const res = await api(`/api/admin/syndication/${platform}/verify`, { method: 'POST', body: '{}' });
-        showResultBox(platform, true, `✅ 验证成功：${esc(res.account || 'OK')}`);
+        showResultBox(platform, true, `✅ ${esc(res.account || 'OK')}`);
       } catch (err) {
-        showResultBox(platform, false, `❌ 验证失败：${esc(err.message)}`);
+        showResultBox(platform, false, `❌ ${esc(err.message)}`);
       }
     }
 
@@ -1010,53 +1263,18 @@
         await saveSyndication();
         const inputMap = { x: 'x-testText', bilibili: 'bili-testText', netease: 'ne-testText' };
         const text = document.getElementById(inputMap[platform]).value.trim();
-        showResultBox(platform, true, '⏳ 正在发送测试动态...');
+        showResultBox(platform, true, '⏳ 发送中…');
         const res = await api(`/api/admin/syndication/${platform}/test`, {
           method: 'POST',
           body: JSON.stringify({ text })
         });
         if (res.status === 'published' || res.status === 'mock_published') {
-          showResultBox(platform, true, `✅ ${esc(res.status)}：<a href="${esc(res.remote_url)}" target="_blank">${esc(res.remote_url)}</a>`);
+          showResultBox(platform, true, `✅ <a href="${esc(res.remote_url)}" target="_blank">${esc(res.remote_url)}</a>`);
         } else {
-          showResultBox(platform, false, `⚠ ${esc(res.status)}：${esc(res.error || '未知原因')}`);
+          showResultBox(platform, false, `⚠ ${esc(res.error || res.status)}`);
         }
       } catch (err) {
-        showResultBox(platform, false, `❌ 发送失败：${esc(err.message)}`);
-      }
-    }
-
-    async function loadSyndicationsHistory() {
-      const list = await api('/api/admin/syndications?limit=80');
-      const body = document.getElementById('synTableBody');
-      if (!list.length) {
-        body.innerHTML = '<tr><td colspan="7">暂无分发记录</td></tr>';
-        return;
-      }
-      body.innerHTML = list.map(row => {
-        const badgeCls = row.status === 'published' ? 'badge-ok'
-          : (row.status === 'mock_published' ? 'badge-warn' : 'badge-err');
-        const linkOrErr = row.remote_url
-          ? `<a href="${esc(row.remote_url)}" target="_blank">${esc(row.remote_url)}</a>`
-          : `<span style="color:#b91c1c">${esc(row.error || '-')}</span>`;
-        return `<tr>
-          <td class="mono">#${row.id}<br><small>M#${row.memo_id}</small></td>
-          <td><strong>${esc(row.platform.toUpperCase())}</strong></td>
-          <td><span class="badge ${badgeCls}">${esc(row.status)}</span></td>
-          <td>${esc((row.memo_content || '').slice(0, 90))}</td>
-          <td style="max-width:300px;word-break:break-all">${linkOrErr}</td>
-          <td class="mono" style="font-size:12px">${fmtTime(row.updated_at)}</td>
-          <td><button class="btn btn-cyan" onclick="retrySyndication(${row.id})">重试</button></td>
-        </tr>`;
-      }).join('');
-    }
-
-    async function retrySyndication(id) {
-      try {
-        const res = await api(`/api/admin/syndications/${id}/retry`, { method: 'POST', body: '{}' });
-        showToast(`重试完成：${res.status}`);
-        await Promise.all([loadSyndicationsHistory(), loadOverview()]);
-      } catch (err) {
-        showToast('重试失败: ' + err.message);
+        showResultBox(platform, false, `❌ ${esc(err.message)}`);
       }
     }
 
@@ -1071,6 +1289,7 @@
 
       document.getElementById('ch-esc-en').checked = escCfg.enabled !== false;
       document.getElementById('ch-esc-accel').checked = !!escCfg.accelerateOnIgnore;
+      document.getElementById('ch-esc-bypass-q1').checked = escCfg.quietBypassQ1 !== false;
       document.getElementById('ch-esc-start').value = escCfg.emailBombStartLevel || 1;
       document.getElementById('ch-esc-burst').value = escCfg.emailBombBurst || 3;
       document.getElementById('ch-esc-qs').value = escCfg.quietStart || '';
@@ -1115,6 +1334,19 @@
       document.getElementById('ch-wh-en').checked = !!(ch.webhook && ch.webhook.enabled);
       document.getElementById('ch-wh-url').value = (ch.webhook && ch.webhook.url) || '';
       document.getElementById('ch-wh-hdr').value = (ch.webhook && ch.webhook.headersJson) || '';
+
+      updateChannelDots();
+    }
+
+    function updateChannelDots() {
+      setDot('dot-email', document.getElementById('ch-email-en').checked);
+      setDot('dot-dingtalk', document.getElementById('ch-ding-en').checked);
+      setDot('dot-wechat', document.getElementById('ch-wechat-en').checked || document.getElementById('ch-wecom-en').checked);
+      setDot('dot-other',
+        document.getElementById('ch-ntfy-en').checked ||
+        document.getElementById('ch-gotify-en').checked ||
+        document.getElementById('ch-feishu-en').checked ||
+        document.getElementById('ch-wh-en').checked);
     }
 
     async function saveChannels() {
@@ -1159,13 +1391,15 @@
           emailBombStartLevel: parseInt(document.getElementById('ch-esc-start').value, 10) || 1,
           emailBombBurst: parseInt(document.getElementById('ch-esc-burst').value, 10) || 3,
           accelerateOnIgnore: document.getElementById('ch-esc-accel').checked,
+          quietBypassQ1: document.getElementById('ch-esc-bypass-q1').checked,
           quietStart: document.getElementById('ch-esc-qs').value.trim(),
           quietEnd: document.getElementById('ch-esc-qe').value.trim(),
         },
         webhook: { enabled: document.getElementById('ch-wh-en').checked, url: document.getElementById('ch-wh-url').value.trim(), headersJson: document.getElementById('ch-wh-hdr').value.trim() },
       };
       await api('/api/settings/channels', { method: 'PUT', body: JSON.stringify(payload) });
-      showToast('ADHD 推送与轰炸通道已保存');
+      updateChannelDots();
+      showToast('已保存');
     }
 
     function applyEmailPreset(host, port, useTls) {
@@ -1173,34 +1407,77 @@
       document.getElementById('ch-email-host').value = host;
       document.getElementById('ch-email-port').value = port;
       document.getElementById('ch-email-tls').checked = !!useTls;
-      showToast(`已填充 ${host}:${port}，填好账号授权码后点击「立即测试邮箱轰炸」`);
+      updateChannelDots();
+      showToast(`${host}:${port}`);
+    }
+    function copyEmailUserToRecipient() {
+      const user = document.getElementById('ch-email-user').value.trim();
+      if (!user) { showToast('先填账号'); return; }
+      const toEl = document.getElementById('ch-email-to');
+      if (!toEl.value.trim()) toEl.value = user;
+      else if (!toEl.value.includes(user)) toEl.value = toEl.value.trim() + ', ' + user;
     }
 
     async function testSingleChannel(channel) {
       const boxId = 'ch-' + channel;
       try {
         await saveChannels();
-        showResultBox(boxId, true, '⏳ 正在执行定向轰炸测试（若连发多条需几秒）...');
+        showResultBox(boxId, true, '⏳ 发送中…');
         const res = await api(`/api/admin/channels/${channel}/test`, { method: 'POST', body: '{}' });
-        if (res.ok) {
-          showResultBox(boxId, true, `✅ 发送成功：${esc(res.detail || 'OK')}`);
-        } else {
-          showResultBox(boxId, false, `❌ 发送失败：${esc(res.detail || '未知错误')}`);
-        }
-        await loadPushLogs();
+        if (res.ok) showResultBox(boxId, true, `✅ ${esc(res.detail || 'OK')}`);
+        else showResultBox(boxId, false, `❌ ${esc(res.detail || '失败')}`);
+        await Promise.all([loadPushLogs(), loadOverview()]);
       } catch (err) {
-        showResultBox(boxId, false, `❌ 测试报错：${esc(err.message)}`);
+        showResultBox(boxId, false, `❌ ${esc(err.message)}`);
       }
     }
 
     async function testChannels(forceBomb = false) {
-      await saveChannels();
-      const res = await api('/api/settings/channels/test', {
-        method: 'POST',
-        body: JSON.stringify({ forceBomb: !!forceBomb })
-      });
-      showToast(`${forceBomb ? '🔥 模拟轰炸测试' : '普通测试'}已触发 (${(res.results || []).length} 条日志)`);
-      await loadPushLogs();
+      try {
+        await saveChannels();
+        const res = await api('/api/settings/channels/test', {
+          method: 'POST',
+          body: JSON.stringify({ forceBomb: !!forceBomb })
+        });
+        showToast(`已触发 ${(res.results || []).length} 条`);
+        await Promise.all([loadPushLogs(), loadOverview()]);
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    async function loadSyndicationsHistory() {
+      const list = await api('/api/admin/syndications?limit=80');
+      const body = document.getElementById('synTableBody');
+      if (!list.length) {
+        body.innerHTML = '<tr class="empty-row"><td colspan="7">暂无记录</td></tr>';
+        return;
+      }
+      body.innerHTML = list.map(row => {
+        const badgeCls = row.status === 'published' ? 'badge-ok'
+          : (row.status === 'mock_published' ? 'badge-warn' : 'badge-err');
+        const linkOrErr = row.remote_url
+          ? `<a href="${esc(row.remote_url)}" target="_blank">${esc(row.remote_url)}</a>`
+          : `<span style="color:#be123c">${esc(row.error || '-')}</span>`;
+        return `<tr>
+          <td data-label="ID" class="mono">#${row.id}</td>
+          <td data-label="平台"><strong>${esc(row.platform.toUpperCase())}</strong></td>
+          <td data-label="状态"><span class="badge ${badgeCls}">${esc(row.status)}</span></td>
+          <td data-label="内容" class="cell-block">${esc((row.memo_content || '').slice(0, 80))}</td>
+          <td data-label="链接" class="cell-block">${linkOrErr}</td>
+          <td data-label="时间" class="mono" style="white-space:nowrap">${fmtTime(row.updated_at)}</td>
+          <td data-label="操作"><button class="btn btn-cyan btn-sm" onclick="retrySyndication(${row.id})">重试</button></td>
+        </tr>`;
+      }).join('');
+    }
+    async function retrySyndication(id) {
+      try {
+        const res = await api(`/api/admin/syndications/${id}/retry`, { method: 'POST', body: '{}' });
+        showToast(res.status);
+        await Promise.all([loadSyndicationsHistory(), loadOverview()]);
+      } catch (err) {
+        showToast(err.message);
+      }
     }
 
     async function loadPushLogs() {
@@ -1208,16 +1485,16 @@
       const logs = resp.logs || [];
       const body = document.getElementById('pushLogsBody');
       if (!logs.length) {
-        body.innerHTML = '<tr><td colspan="6">暂无推送日志</td></tr>';
+        body.innerHTML = '<tr class="empty-row"><td colspan="6">暂无日志</td></tr>';
         return;
       }
       body.innerHTML = logs.map(l => `<tr>
-        <td class="mono">#${l.id}</td>
-        <td class="mono">${l.todo_id || '-'}</td>
-        <td><strong>${esc(l.channel)}</strong></td>
-        <td><span class="badge ${l.ok ? 'badge-ok' : 'badge-err'}">${l.ok ? 'OK' : 'FAIL'}</span></td>
-        <td style="max-width:240px;word-break:break-all">${esc(l.detail)}</td>
-        <td class="mono" style="font-size:12px">${fmtTime(l.created_at)}</td>
+        <td data-label="ID" class="mono">#${l.id}</td>
+        <td data-label="待办" class="mono">${l.todo_id || '-'}</td>
+        <td data-label="通道"><strong>${esc(l.channel)}</strong></td>
+        <td data-label="结果"><span class="badge ${l.ok ? 'badge-ok' : 'badge-err'}">${l.ok ? 'OK' : 'FAIL'}</span></td>
+        <td data-label="详情" class="cell-block">${esc(l.detail)}</td>
+        <td data-label="时间" class="mono" style="white-space:nowrap">${fmtTime(l.created_at)}</td>
       </tr>`).join('');
     }
 
@@ -1228,22 +1505,29 @@
       ]);
       const todos = todosResp.todos || [];
       const memos = memosResp.memos || [];
+      const quadBadge = (t) => {
+        const imp = !!t.is_important, urg = t.is_urgent !== false;
+        if (imp && urg) return '<span class="badge badge-err">Q1</span>';
+        if (imp && !urg) return '<span class="badge badge-ok">Q2</span>';
+        if (!imp && urg) return '<span class="badge badge-info">Q3</span>';
+        return '<span class="badge">Q4</span>';
+      };
       document.getElementById('todosBody').innerHTML = todos.length ? todos.map(t => `<tr>
-        <td class="mono">#${t.id}</td>
-        <td>${esc(t.title)}</td>
-        <td><span class="badge ${t.status === 'open' ? 'badge-warn' : 'badge-ok'}">${t.status}</span> <small>${fmtInterval(t.remind_interval_min)}</small></td>
-        <td>
-          ${t.status === 'open' ? `<button class="btn btn-green" onclick="completeTodo(${t.id})">完成</button>` : ''}
-          <button class="btn btn-red" onclick="deleteTodo(${t.id})">删</button>
+        <td data-label="ID" class="mono">#${t.id}</td>
+        <td data-label="待办" class="cell-block">${quadBadge(t)}${t.due_at ? ` <span class="badge badge-warn">⏰ ${fmtDueDate(t.due_at)}</span>` : ''} ${esc(t.title)}</td>
+        <td data-label="状态"><span class="badge ${t.status === 'open' ? 'badge-warn' : 'badge-ok'}">${t.status}</span> <small class="mono">${fmtInterval(t.remind_interval_min)}${t.backoff_enabled ? '·退' : ''}</small></td>
+        <td data-label="操作" style="white-space:nowrap">
+          ${t.status === 'open' ? `<button class="btn btn-primary btn-sm" onclick="completeTodo(${t.id})">完成</button>` : ''}
+          <button class="btn btn-pink btn-sm" onclick="deleteTodo(${t.id})">删</button>
         </td>
-      </tr>`).join('') : '<tr><td colspan="4">暂无 TODO</td></tr>';
+      </tr>`).join('') : '<tr class="empty-row"><td colspan="4">暂无待办</td></tr>';
 
       document.getElementById('memosBody').innerHTML = memos.length ? memos.map(m => `<tr>
-        <td class="mono">#${m.id}</td>
-        <td style="white-space:pre-wrap;max-width:300px">${esc(m.content)}</td>
-        <td class="mono" style="font-size:12px">${fmtTime(m.created_at)}</td>
-        <td><button class="btn btn-red" onclick="deleteMemo(${m.id})">删</button></td>
-      </tr>`).join('') : '<tr><td colspan="4">暂无日记</td></tr>';
+        <td data-label="ID" class="mono">#${m.id}</td>
+        <td data-label="正文" class="cell-block" style="white-space:pre-wrap">${esc(m.content)}</td>
+        <td data-label="时间" class="mono" style="white-space:nowrap">${fmtTime(m.created_at)}</td>
+        <td data-label="操作"><button class="btn btn-pink btn-sm" onclick="deleteMemo(${m.id})">删</button></td>
+      </tr>`).join('') : '<tr class="empty-row"><td colspan="4">暂无随手记</td></tr>';
     }
 
     async function completeTodo(id) {
@@ -1262,11 +1546,13 @@
     document.getElementById('btnRefresh').onclick = loadAll;
     document.getElementById('btnAuth').onclick = openAuthModal;
     document.getElementById('btnTick').onclick = async () => {
-      const res = await api('/api/admin/scheduler/tick', { method: 'POST', body: '{}' });
-      showToast(`已触发调度 Tick (${fmtTime(res.ticked_at)})`);
+      toolsMenu.classList.remove('show');
+      await api('/api/admin/scheduler/tick', { method: 'POST', body: '{}' });
+      showToast('已触发调度');
       await Promise.all([loadOverview(), loadPushLogs()]);
     };
     document.getElementById('btnBackup').onclick = async () => {
+      toolsMenu.classList.remove('show');
       try {
         const headers = {};
         const tok = getToken();
@@ -1281,9 +1567,9 @@
         a.download = `fuck-adhd-backup-${Date.now()}.db`;
         a.click();
         URL.revokeObjectURL(url);
-        showToast('SQLite 备份已下载');
+        showToast('已下载备份');
       } catch (e) {
-        showToast('下载备份失败: ' + e.message);
+        showToast(e.message);
       }
     };
 
@@ -1302,10 +1588,20 @@
       }
     }
 
-    ['bili-cookie', 'bili-sessdata', 'bili-biliJct', 'ne-cookie', 'ne-musicU', 'ne-csrf'].forEach(id => {
+    ['x-cookie', 'x-authToken', 'x-ct0', 'bili-cookie', 'bili-sessdata', 'bili-biliJct', 'ne-cookie', 'ne-musicU', 'ne-csrf'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.addEventListener('input', updateCookieDetectors);
     });
+    ['ch-email-en', 'ch-ding-en', 'ch-wechat-en', 'ch-wecom-en', 'ch-ntfy-en', 'ch-gotify-en', 'ch-feishu-en', 'ch-wh-en'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', updateChannelDots);
+    });
+    const escBurstEl = document.getElementById('ch-esc-burst');
+    const emailBurstEl = document.getElementById('ch-email-burst');
+    if (escBurstEl && emailBurstEl) {
+      escBurstEl.addEventListener('input', () => { emailBurstEl.value = escBurstEl.value; });
+      emailBurstEl.addEventListener('input', () => { escBurstEl.value = emailBurstEl.value; });
+    }
 
     loadAll();
   </script>

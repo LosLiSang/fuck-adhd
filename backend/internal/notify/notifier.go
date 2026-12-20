@@ -28,15 +28,23 @@ type ChannelResult struct {
 }
 
 type Params struct {
-	Title          string
-	Body           string
-	TodoID         *int64
-	RemindCount    int
-	ForceBomb      bool
-	ChannelsConfig store.ChannelsConfig
-	Hub            *sse.Hub
-	Store          *store.Store
-	AppURL         string
+	Title           string
+	Body            string
+	TodoID          *int64
+	RemindCount     int
+	ForceBomb       bool
+	Quadrant        string
+	MaxLevel        int
+	AllowExternal   *bool
+	AllowEmail      *bool
+	EmailSingleOnly bool
+	AllowDingtalk   *bool
+	DingSingleOnly  bool
+	AllowWecom      *bool
+	ChannelsConfig  store.ChannelsConfig
+	Hub             *sse.Hub
+	Store           *store.Store
+	AppURL          string
 }
 
 var httpClient = &http.Client{Timeout: 10 * time.Second}
@@ -146,6 +154,9 @@ func Dispatch(ctx context.Context, p Params) []ChannelResult {
 	nowTime := time.Now()
 	now := nowTime.UnixMilli()
 	level := computeEscalationLevel(p.RemindCount, p.ForceBomb)
+	if !p.ForceBomb && p.MaxLevel > 0 && level > p.MaxLevel {
+		level = p.MaxLevel
+	}
 	payload := map[string]any{
 		"type":        "reminder",
 		"todoId":      p.TodoID,
@@ -153,6 +164,7 @@ func Dispatch(ctx context.Context, p Params) []ChannelResult {
 		"body":        p.Body,
 		"remindCount": p.RemindCount,
 		"level":       level,
+		"quadrant":    p.Quadrant,
 		"timestamp":   now,
 	}
 
@@ -172,7 +184,16 @@ func Dispatch(ctx context.Context, p Params) []ChannelResult {
 		time.UnixMilli(now).UTC().Format(time.RFC3339), level, p.Title, p.Body, clients)
 
 	cfg := p.ChannelsConfig
-	if !p.ForceBomb && inQuietHours(nowTime, cfg.Escalation.QuietStart, cfg.Escalation.QuietEnd) {
+	if !p.ForceBomb && p.AllowExternal != nil && !*p.AllowExternal {
+		detail := fmt.Sprintf("skipped external push: quadrant policy (%s)", p.Quadrant)
+		if p.Store != nil {
+			_, _ = p.Store.AddPushLog(p.TodoID, "policy", true, detail)
+		}
+		results = append(results, ChannelResult{Channel: "policy", Ok: true, Detail: detail})
+		return results
+	}
+	bypassQuiet := p.ForceBomb || (p.Quadrant == "q1" && cfg.Escalation.QuietBypassQ1)
+	if !bypassQuiet && inQuietHours(nowTime, cfg.Escalation.QuietStart, cfg.Escalation.QuietEnd) {
 		detail := fmt.Sprintf("skipped external push: quiet hours (%s-%s)", cfg.Escalation.QuietStart, cfg.Escalation.QuietEnd)
 		if p.Store != nil {
 			_, _ = p.Store.AddPushLog(p.TodoID, "escalation", true, detail)
@@ -258,7 +279,7 @@ func Dispatch(ctx context.Context, p Params) []ChannelResult {
 		})
 	}
 
-	if cfg.Wecom.Enabled {
+	if cfg.Wecom.Enabled && (p.ForceBomb || p.AllowWecom == nil || *p.AllowWecom) {
 		tasks = append(tasks, task{
 			name: "wecom",
 			fn: func(ctx context.Context) (string, error) {
@@ -287,11 +308,18 @@ func Dispatch(ctx context.Context, p Params) []ChannelResult {
 		})
 	}
 
-	if cfg.Dingtalk.Enabled {
+	if cfg.Dingtalk.Enabled && (p.ForceBomb || p.AllowDingtalk == nil || *p.AllowDingtalk) {
+		dtCfg := cfg.Dingtalk
+		dtLevel := level
+		if !p.ForceBomb && p.DingSingleOnly {
+			dtCfg.BombBurst = 1
+			dtCfg.AtAll = false
+			dtLevel = 1
+		}
 		tasks = append(tasks, task{
 			name: "dingtalk",
 			fn: func(ctx context.Context) (string, error) {
-				return sendDingTalkBomb(ctx, cfg.Dingtalk, cfg.Escalation, p.Title, p.Body, level, p.ForceBomb)
+				return sendDingTalkBomb(ctx, dtCfg, cfg.Escalation, p.Title, p.Body, dtLevel, p.ForceBomb)
 			},
 		})
 	}
@@ -305,7 +333,7 @@ func Dispatch(ctx context.Context, p Params) []ChannelResult {
 		})
 	}
 
-	if cfg.Email.Enabled {
+	if cfg.Email.Enabled && (p.ForceBomb || p.AllowEmail == nil || *p.AllowEmail) {
 		startLevel := cfg.Escalation.EmailBombStartLevel
 		if startLevel <= 0 {
 			startLevel = 1
@@ -314,13 +342,13 @@ func Dispatch(ctx context.Context, p Params) []ChannelResult {
 		if p.RemindCount > effectiveCheck {
 			effectiveCheck = p.RemindCount
 		}
-		shouldSendEmail := p.ForceBomb || !cfg.Escalation.Enabled || effectiveCheck >= startLevel
+		shouldSendEmail := p.ForceBomb || !cfg.Escalation.Enabled || effectiveCheck >= startLevel || (p.EmailSingleOnly && level >= 2)
 		if shouldSendEmail {
 			tasks = append(tasks, task{
 				name: "email",
 				fn: func(ctx context.Context) (string, error) {
 					burst := 1
-					if level >= 3 || p.ForceBomb {
+					if !p.EmailSingleOnly && (level >= 3 || p.ForceBomb) {
 						burst = cfg.Email.BombBurst
 						if cfg.Escalation.EmailBombBurst > burst {
 							burst = cfg.Escalation.EmailBombBurst
@@ -373,7 +401,7 @@ func Dispatch(ctx context.Context, p Params) []ChannelResult {
 			wg.Add(1)
 			go func(idx int, item task) {
 				defer wg.Done()
-				callCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+				callCtx, cancel := context.WithTimeout(ctx, 75*time.Second)
 				defer cancel()
 				detail, err := item.fn(callCtx)
 				ok := err == nil
@@ -489,7 +517,7 @@ func sendDingTalkBomb(ctx context.Context, cfg store.DingtalkConfig, escalation 
 // TestSingleChannel tests a single notification channel directly in Lv.3 bomb mode.
 func TestSingleChannel(ctx context.Context, st *store.Store, cfg store.ChannelsConfig, channel, appURL string) ChannelResult {
 	ch := strings.ToLower(strings.TrimSpace(channel))
-	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	callCtx, cancel := context.WithTimeout(ctx, 75*time.Second)
 	defer cancel()
 
 	title := "🚨🔥 [单通道轰炸测试] 立刻动起来，只做前 60 秒！"
@@ -508,7 +536,7 @@ func TestSingleChannel(ctx context.Context, st *store.Store, cfg store.ChannelsC
 		}
 	case "email":
 		if !cfg.Email.Enabled {
-			err = fmt.Errorf("请先勾选启用邮箱轰炸")
+			err = fmt.Errorf("请先勾选启用邮件提醒")
 		} else {
 			burst := cfg.Email.BombBurst
 			if cfg.Escalation.EmailBombBurst > burst {

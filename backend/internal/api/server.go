@@ -508,6 +508,26 @@ func (s *Server) handleListTodos(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"todos": todos})
 }
 
+func parseDueDateString(raw string) (*int64, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil, false
+	}
+	if t, err := time.ParseInLocation("2006-01-02", s, time.Local); err == nil {
+		endOfDay := time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, time.Local).UnixMilli()
+		return &endOfDay, true
+	}
+	if t, err := time.ParseInLocation("2006-01-02T15:04", s, time.Local); err == nil {
+		ms := t.UnixMilli()
+		return &ms, true
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		ms := t.UnixMilli()
+		return &ms, true
+	}
+	return nil, false
+}
+
 func (s *Server) handleCreateTodo(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Title             string `json:"title"`
@@ -515,25 +535,89 @@ func (s *Server) handleCreateTodo(w http.ResponseWriter, r *http.Request) {
 		RemindIntervalAlt *int   `json:"remind_interval_min"`
 		BackoffEnabled    *bool  `json:"backoffEnabled"`
 		BackoffAlt        *bool  `json:"backoff_enabled"`
+		IsImportant       *bool  `json:"isImportant"`
+		IsImportantAlt    *bool  `json:"is_important"`
+		IsUrgent          *bool  `json:"isUrgent"`
+		IsUrgentAlt       *bool  `json:"is_urgent"`
+		DueAt             *int64 `json:"dueAt"`
+		DueAtAlt          *int64 `json:"due_at"`
+		DueDate           string `json:"dueDate"`
+		DueDateAlt        string `json:"due_date"`
 		NextRemindAt      *int64 `json:"nextRemindAt"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
 		return
 	}
-	interval := 0
-	if body.RemindIntervalMin != nil {
-		interval = *body.RemindIntervalMin
-	} else if body.RemindIntervalAlt != nil {
-		interval = *body.RemindIntervalAlt
+	impPtr := body.IsImportant
+	if impPtr == nil {
+		impPtr = body.IsImportantAlt
+	}
+	urgPtr := body.IsUrgent
+	if urgPtr == nil {
+		urgPtr = body.IsUrgentAlt
+	}
+	dueAtPtr := body.DueAt
+	if dueAtPtr == nil {
+		dueAtPtr = body.DueAtAlt
+	}
+	if dueAtPtr == nil {
+		rawDate := body.DueDate
+		if rawDate == "" {
+			rawDate = body.DueDateAlt
+		}
+		if parsed, ok := parseDueDateString(rawDate); ok {
+			dueAtPtr = parsed
+		}
+	}
+	hasDueAt := dueAtPtr != nil && *dueAtPtr > 0
+	if !hasDueAt {
+		dueAtPtr = nil
+	}
+
+	isImportant := false
+	isUrgent := true
+	if impPtr != nil || urgPtr != nil || hasDueAt {
+		isImportant = impPtr != nil && *impPtr
+		isUrgent = (urgPtr != nil && *urgPtr) || hasDueAt
+	}
+	quadrant := store.QuadrantOf(isImportant, isUrgent)
+
+	intervalPtr := body.RemindIntervalMin
+	if intervalPtr == nil {
+		intervalPtr = body.RemindIntervalAlt
+	}
+	var interval int
+	if intervalPtr != nil {
+		interval = *intervalPtr
+	} else {
+		switch quadrant {
+		case "q1":
+			interval = 15
+		case "q2":
+			interval = 360
+		case "q3":
+			interval = 60
+		default:
+			interval = 4320
+		}
+	}
+
+	backoffPtr := body.BackoffEnabled
+	if backoffPtr == nil {
+		backoffPtr = body.BackoffAlt
 	}
 	backoff := false
-	if body.BackoffEnabled != nil {
-		backoff = *body.BackoffEnabled
-	} else if body.BackoffAlt != nil {
-		backoff = *body.BackoffAlt
+	if backoffPtr != nil {
+		backoff = *backoffPtr
+	} else if quadrant == "q4" {
+		backoff = true
 	}
-	todo, err := s.store.CreateTodoWithBackoff(body.Title, interval, backoff, body.NextRemindAt)
+	if quadrant == "q1" {
+		backoff = false
+	}
+
+	todo, err := s.store.CreateTodoFull(body.Title, interval, backoff, isImportant, isUrgent, dueAtPtr, body.NextRemindAt)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, store.ErrInvalid) {
@@ -557,6 +641,15 @@ func (s *Server) handleUpdateTodo(w http.ResponseWriter, r *http.Request) {
 		RemindIntervalAlt *int    `json:"remind_interval_min"`
 		BackoffEnabled    *bool   `json:"backoffEnabled"`
 		BackoffAlt        *bool   `json:"backoff_enabled"`
+		IsImportant       *bool   `json:"isImportant"`
+		IsImportantAlt    *bool   `json:"is_important"`
+		IsUrgent          *bool   `json:"isUrgent"`
+		IsUrgentAlt       *bool   `json:"is_urgent"`
+		DueAt             *int64  `json:"dueAt"`
+		DueAtAlt          *int64  `json:"due_at"`
+		DueDate           string  `json:"dueDate"`
+		DueDateAlt        string  `json:"due_date"`
+		ClearDueAt        bool    `json:"clearDueAt"`
 		NextRemindAt      *int64  `json:"nextRemindAt"`
 	}
 	if err := readJSON(r, &body); err != nil {
@@ -571,7 +664,28 @@ func (s *Server) handleUpdateTodo(w http.ResponseWriter, r *http.Request) {
 	if backoffPtr == nil {
 		backoffPtr = body.BackoffAlt
 	}
-	todo, err := s.store.UpdateTodo(id, body.Title, intervalPtr, backoffPtr, body.NextRemindAt)
+	impPtr := body.IsImportant
+	if impPtr == nil {
+		impPtr = body.IsImportantAlt
+	}
+	urgPtr := body.IsUrgent
+	if urgPtr == nil {
+		urgPtr = body.IsUrgentAlt
+	}
+	dueAtPtr := body.DueAt
+	if dueAtPtr == nil {
+		dueAtPtr = body.DueAtAlt
+	}
+	if dueAtPtr == nil {
+		rawDate := body.DueDate
+		if rawDate == "" {
+			rawDate = body.DueDateAlt
+		}
+		if parsed, ok := parseDueDateString(rawDate); ok {
+			dueAtPtr = parsed
+		}
+	}
+	todo, err := s.store.UpdateTodoFull(id, body.Title, intervalPtr, backoffPtr, impPtr, urgPtr, dueAtPtr, body.ClearDueAt, body.NextRemindAt)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, store.ErrNotFound) {

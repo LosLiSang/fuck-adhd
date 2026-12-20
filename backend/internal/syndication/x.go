@@ -24,12 +24,72 @@ import (
 
 var xAPIBase = "https://api.twitter.com"
 var xUploadBase = "https://upload.twitter.com"
+var xWebAPIBase = "https://api.x.com"
+var xWebUploadBase = "https://upload.x.com"
 
-func hasXCredentials(cfg store.XSyndicationConfig) bool {
+const (
+	xWebBearer          = "Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA"
+	xWebUserAgent       = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+	xAccountInfoQueryID = "5MpD7Ed0e3wA6nYcmF1OUw"
+	xCreateTweetQueryID = "poHXzt5F8IDQiUpKL2R0QQ"
+)
+
+func resolveXWebAuth(cfg store.XSyndicationConfig) (cookieHeader string, authToken string, ct0 string) {
+	cookies := parseCookieMap(cfg.Cookie)
+	authToken = strings.TrimSpace(cfg.AuthToken)
+	if authToken == "" {
+		authToken = cookies["auth_token"]
+	}
+	ct0 = strings.TrimSpace(cfg.Ct0)
+	if ct0 == "" {
+		ct0 = cookies["ct0"]
+	}
+	if authToken != "" {
+		cookies["auth_token"] = authToken
+	}
+	if ct0 != "" {
+		cookies["ct0"] = ct0
+	}
+	if len(cookies) > 0 {
+		keys := make([]string, 0, len(cookies))
+		for k := range cookies {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		parts := make([]string, 0, len(keys))
+		for _, k := range keys {
+			parts = append(parts, k+"="+cookies[k])
+		}
+		cookieHeader = strings.Join(parts, "; ")
+	}
+	return cookieHeader, authToken, ct0
+}
+
+func hasXOAuthCredentials(cfg store.XSyndicationConfig) bool {
 	return strings.TrimSpace(cfg.APIKey) != "" &&
 		strings.TrimSpace(cfg.APISecret) != "" &&
 		strings.TrimSpace(cfg.AccessToken) != "" &&
 		strings.TrimSpace(cfg.AccessSecret) != ""
+}
+
+func hasXCookieCredentials(cfg store.XSyndicationConfig) bool {
+	_, authToken, ct0 := resolveXWebAuth(cfg)
+	return authToken != "" && ct0 != ""
+}
+
+func hasXCredentials(cfg store.XSyndicationConfig) bool {
+	return hasXOAuthCredentials(cfg) || hasXCookieCredentials(cfg)
+}
+
+func applyXWebHeaders(req *http.Request, cookieHeader, ct0 string) {
+	req.Header.Set("Authorization", xWebBearer)
+	req.Header.Set("Cookie", cookieHeader)
+	req.Header.Set("x-csrf-token", ct0)
+	req.Header.Set("x-twitter-auth-type", "OAuth2Session")
+	req.Header.Set("x-twitter-active-user", "yes")
+	req.Header.Set("User-Agent", xWebUserAgent)
+	req.Header.Set("Referer", "https://x.com/")
+	req.Header.Set("Origin", "https://x.com")
 }
 
 func newXHTTPClient(proxyRaw string) (*http.Client, error) {
@@ -129,9 +189,16 @@ func signOAuth1Header(method, rawURL string, cfg store.XSyndicationConfig) (stri
 }
 
 func VerifyX(ctx context.Context, cfg store.XSyndicationConfig) (string, error) {
-	if !hasXCredentials(cfg) {
-		return "", fmt.Errorf("missing X OAuth 1.0a credentials (apiKey/apiSecret/accessToken/accessSecret)")
+	if hasXOAuthCredentials(cfg) {
+		return verifyXOAuth(ctx, cfg)
 	}
+	if hasXCookieCredentials(cfg) {
+		return verifyXWithCookie(ctx, cfg)
+	}
+	return "", fmt.Errorf("missing X credentials (Cookie auth_token/ct0 or OAuth 1.0a apiKey/apiSecret/accessToken/accessSecret)")
+}
+
+func verifyXOAuth(ctx context.Context, cfg store.XSyndicationConfig) (string, error) {
 	client, err := newXHTTPClient(cfg.ProxyURL)
 	if err != nil {
 		return "", err
@@ -172,6 +239,67 @@ func VerifyX(ctx context.Context, cfg store.XSyndicationConfig) (string, error) 
 		return "", fmt.Errorf("unexpected x verify response: %s", strings.TrimSpace(string(body)))
 	}
 	return fmt.Sprintf("@%s (%s, id=%s)", parsed.Data.Username, parsed.Data.Name, parsed.Data.ID), nil
+}
+
+func verifyXWithCookie(ctx context.Context, cfg store.XSyndicationConfig) (string, error) {
+	cookieHeader, authToken, ct0 := resolveXWebAuth(cfg)
+	if authToken == "" || ct0 == "" {
+		return "", fmt.Errorf("missing X web Cookie (auth_token / ct0)")
+	}
+	client, err := newXHTTPClient(cfg.ProxyURL)
+	if err != nil {
+		return "", err
+	}
+	endpoint := strings.TrimRight(xWebAPIBase, "/") + "/graphql/" + xAccountInfoQueryID + "/accountInformationQuery?variables=%7B%7D"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", err
+	}
+	applyXWebHeaders(req, cookieHeader, ct0)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("x cookie verify HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var parsed struct {
+		Data struct {
+			Viewer struct {
+				UserResults struct {
+					Result struct {
+						ID   string `json:"id"`
+						Core struct {
+							ScreenName string `json:"screen_name"`
+						} `json:"core"`
+					} `json:"result"`
+				} `json:"user_results"`
+			} `json:"viewer"`
+		} `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return "", fmt.Errorf("decode x cookie verify response: %w", err)
+	}
+	if len(parsed.Errors) > 0 && parsed.Data.Viewer.UserResults.Result.Core.ScreenName == "" {
+		return "", fmt.Errorf("x cookie verify failed: %s", parsed.Errors[0].Message)
+	}
+	screenName := strings.TrimSpace(parsed.Data.Viewer.UserResults.Result.Core.ScreenName)
+	userID := strings.TrimSpace(parsed.Data.Viewer.UserResults.Result.ID)
+	if screenName == "" {
+		return "", fmt.Errorf("x cookie invalid or logged out (empty screen_name)")
+	}
+	if userID != "" {
+		return fmt.Sprintf("@%s (%s)", screenName, userID), nil
+	}
+	return "@" + screenName, nil
 }
 
 func uploadXMedia(ctx context.Context, client *http.Client, cfg store.XSyndicationConfig, m LocalMedia) (string, error) {
@@ -233,9 +361,16 @@ func PublishX(ctx context.Context, cfg store.XSyndicationConfig, content string)
 }
 
 func PublishXWithMedia(ctx context.Context, cfg store.XSyndicationConfig, content string, media []LocalMedia) (string, error) {
-	if !hasXCredentials(cfg) {
-		return "", fmt.Errorf("missing X OAuth 1.0a credentials")
+	if hasXOAuthCredentials(cfg) {
+		return publishXOAuthWithMedia(ctx, cfg, content, media)
 	}
+	if hasXCookieCredentials(cfg) {
+		return publishXWithCookie(ctx, cfg, content, media)
+	}
+	return "", fmt.Errorf("missing X credentials (Cookie auth_token/ct0 or OAuth 1.0a)")
+}
+
+func publishXOAuthWithMedia(ctx context.Context, cfg store.XSyndicationConfig, content string, media []LocalMedia) (string, error) {
 	client, err := newXHTTPClient(cfg.ProxyURL)
 	if err != nil {
 		return "", err
@@ -297,4 +432,205 @@ func PublishXWithMedia(ctx context.Context, cfg store.XSyndicationConfig, conten
 		return "", fmt.Errorf("x publish succeeded without tweet id: %s", strings.TrimSpace(string(body)))
 	}
 	return "https://x.com/i/web/status/" + parsed.Data.ID, nil
+}
+
+func uploadXWebMedia(ctx context.Context, client *http.Client, cookieHeader, ct0 string, m LocalMedia) (string, error) {
+	baseUpload := strings.TrimRight(xWebUploadBase, "/") + "/i/media/upload.json"
+	mediaType := strings.TrimSpace(m.ContentType)
+	if mediaType == "" {
+		mediaType = "image/png"
+	}
+	category := "tweet_image"
+	if mediaType == "image/gif" {
+		category = "tweet_gif"
+	}
+
+	// Step 1: INIT
+	initURL := fmt.Sprintf(
+		"%s?command=INIT&total_bytes=%d&media_type=%s&media_category=%s",
+		baseUpload,
+		len(m.Data),
+		url.QueryEscape(mediaType),
+		url.QueryEscape(category),
+	)
+	initReq, err := http.NewRequestWithContext(ctx, http.MethodPost, initURL, nil)
+	if err != nil {
+		return "", err
+	}
+	applyXWebHeaders(initReq, cookieHeader, ct0)
+	initResp, err := client.Do(initReq)
+	if err != nil {
+		return "", err
+	}
+	initBody, _ := io.ReadAll(io.LimitReader(initResp.Body, 8192))
+	_ = initResp.Body.Close()
+	if initResp.StatusCode < 200 || initResp.StatusCode >= 300 {
+		return "", fmt.Errorf("x web media INIT HTTP %d: %s", initResp.StatusCode, strings.TrimSpace(string(initBody)))
+	}
+
+	var initParsed struct {
+		MediaIDString string `json:"media_id_string"`
+		MediaID       int64  `json:"media_id"`
+	}
+	if err := json.Unmarshal(initBody, &initParsed); err != nil {
+		return "", fmt.Errorf("decode x web media INIT: %w", err)
+	}
+	mediaID := initParsed.MediaIDString
+	if mediaID == "" && initParsed.MediaID > 0 {
+		mediaID = strconv.FormatInt(initParsed.MediaID, 10)
+	}
+	if mediaID == "" {
+		return "", fmt.Errorf("x web media INIT missing media_id: %s", strings.TrimSpace(string(initBody)))
+	}
+
+	// Step 2: APPEND (chunked <= 2MB)
+	const chunkSize = 2 * 1024 * 1024
+	for segIdx, offset := 0, 0; offset < len(m.Data); segIdx, offset = segIdx+1, offset+chunkSize {
+		end := offset + chunkSize
+		if end > len(m.Data) {
+			end = len(m.Data)
+		}
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		_ = mw.WriteField("command", "APPEND")
+		_ = mw.WriteField("media_id", mediaID)
+		_ = mw.WriteField("segment_index", strconv.Itoa(segIdx))
+		fw, err := mw.CreateFormFile("media", m.Filename)
+		if err != nil {
+			return "", err
+		}
+		if _, err := fw.Write(m.Data[offset:end]); err != nil {
+			return "", err
+		}
+		if err := mw.Close(); err != nil {
+			return "", err
+		}
+
+		appReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseUpload, &buf)
+		if err != nil {
+			return "", err
+		}
+		applyXWebHeaders(appReq, cookieHeader, ct0)
+		appReq.Header.Set("Content-Type", mw.FormDataContentType())
+		appResp, err := client.Do(appReq)
+		if err != nil {
+			return "", err
+		}
+		appBody, _ := io.ReadAll(io.LimitReader(appResp.Body, 4096))
+		_ = appResp.Body.Close()
+		if appResp.StatusCode < 200 || appResp.StatusCode >= 300 {
+			return "", fmt.Errorf("x web media APPEND HTTP %d: %s", appResp.StatusCode, strings.TrimSpace(string(appBody)))
+		}
+	}
+
+	// Step 3: FINALIZE
+	finURL := fmt.Sprintf("%s?command=FINALIZE&media_id=%s", baseUpload, url.QueryEscape(mediaID))
+	finReq, err := http.NewRequestWithContext(ctx, http.MethodPost, finURL, nil)
+	if err != nil {
+		return "", err
+	}
+	applyXWebHeaders(finReq, cookieHeader, ct0)
+	finResp, err := client.Do(finReq)
+	if err != nil {
+		return "", err
+	}
+	finBody, _ := io.ReadAll(io.LimitReader(finResp.Body, 8192))
+	_ = finResp.Body.Close()
+	if finResp.StatusCode < 200 || finResp.StatusCode >= 300 {
+		return "", fmt.Errorf("x web media FINALIZE HTTP %d: %s", finResp.StatusCode, strings.TrimSpace(string(finBody)))
+	}
+	return mediaID, nil
+}
+
+func publishXWithCookie(ctx context.Context, cfg store.XSyndicationConfig, content string, media []LocalMedia) (string, error) {
+	cookieHeader, authToken, ct0 := resolveXWebAuth(cfg)
+	if authToken == "" || ct0 == "" {
+		return "", fmt.Errorf("missing X web Cookie (auth_token / ct0)")
+	}
+	client, err := newXHTTPClient(cfg.ProxyURL)
+	if err != nil {
+		return "", err
+	}
+
+	mediaEntities := make([]map[string]any, 0, len(media))
+	for i, m := range media {
+		if i >= 4 {
+			break
+		}
+		mid, err := uploadXWebMedia(ctx, client, cookieHeader, ct0, m)
+		if err != nil {
+			return "", err
+		}
+		mediaEntities = append(mediaEntities, map[string]any{
+			"media_id":     mid,
+			"tagged_users": []string{},
+		})
+	}
+
+	vars := map[string]any{
+		"tweet_text":                strings.TrimSpace(content),
+		"dark_request":              false,
+		"semantic_annotation_ids": []any{},
+	}
+	if len(mediaEntities) > 0 {
+		vars["media"] = map[string]any{
+			"media_entities":     mediaEntities,
+			"possibly_sensitive": false,
+		}
+	}
+
+	endpoint := strings.TrimRight(xWebAPIBase, "/") + "/graphql/" + xCreateTweetQueryID + "/CreateTweet"
+	payload, _ := json.Marshal(map[string]any{
+		"variables": vars,
+		"queryId":   xCreateTweetQueryID,
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return "", err
+	}
+	applyXWebHeaders(req, cookieHeader, ct0)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 16384))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("x web publish HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var parsed struct {
+		Data struct {
+			CreateTweet struct {
+				TweetResults struct {
+					Result struct {
+						RestID string `json:"rest_id"`
+						Tweet  struct {
+							RestID string `json:"rest_id"`
+						} `json:"tweet"`
+					} `json:"result"`
+				} `json:"tweet_results"`
+			} `json:"create_tweet"`
+		} `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return "", fmt.Errorf("decode x web publish response: %w", err)
+	}
+	restID := parsed.Data.CreateTweet.TweetResults.Result.RestID
+	if restID == "" {
+		restID = parsed.Data.CreateTweet.TweetResults.Result.Tweet.RestID
+	}
+	if restID == "" && len(parsed.Errors) > 0 {
+		return "", fmt.Errorf("x web publish failed: %s", parsed.Errors[0].Message)
+	}
+	if restID == "" {
+		return "", fmt.Errorf("x web publish succeeded without rest_id: %s", strings.TrimSpace(string(body)))
+	}
+	return "https://x.com/i/web/status/" + restID, nil
 }

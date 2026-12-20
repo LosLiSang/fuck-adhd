@@ -43,15 +43,37 @@ export const api = {
   listTodos: (includeDone: boolean) =>
     request<{ todos: Todo[] }>(`/api/todos${includeDone ? '?includeDone=1' : ''}`),
 
-  createTodo: (title: string, remindIntervalMin: number, backoffEnabled = false) =>
-    request<{ todo: Todo }>('/api/todos', {
+  createTodo: (
+    title: string,
+    opts?: {
+      isImportant?: boolean;
+      isUrgent?: boolean;
+      dueAt?: number | null;
+    }
+  ) => {
+    const isImportant = opts?.isImportant ?? false;
+    const isUrgent = opts?.dueAt ? true : (opts?.isUrgent ?? true);
+    const payload: Record<string, unknown> = { title, isImportant, isUrgent };
+    if (opts?.dueAt && opts.dueAt > 0) {
+      payload.dueAt = opts.dueAt;
+    }
+    return request<{ todo: Todo }>('/api/todos', {
       method: 'POST',
-      body: JSON.stringify({ title, remindIntervalMin, backoffEnabled }),
-    }),
+      body: JSON.stringify(payload),
+    });
+  },
 
   updateTodo: (
     id: number,
-    patch: { title?: string; remindIntervalMin?: number; backoffEnabled?: boolean }
+    patch: {
+      title?: string;
+      remindIntervalMin?: number;
+      backoffEnabled?: boolean;
+      isImportant?: boolean;
+      isUrgent?: boolean;
+      dueAt?: number | null;
+      clearDueAt?: boolean;
+    }
   ) =>
     request<{ todo: Todo }>(`/api/todos/${id}`, {
       method: 'PATCH',
