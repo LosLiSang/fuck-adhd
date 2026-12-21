@@ -371,6 +371,31 @@ func uploadXMedia(ctx context.Context, client *http.Client, cfg store.XSyndicati
 	return "", fmt.Errorf("x media upload missing media_id: %s", strings.TrimSpace(string(raw)))
 }
 
+// BuildXIntentURL builds an official X Web Intent URL with pre-filled tweet text.
+func BuildXIntentURL(content string) string {
+	text := strings.TrimSpace(content)
+	if text == "" {
+		return "https://x.com/intent/tweet"
+	}
+	q := url.Values{"text": {text}}.Encode()
+	q = strings.ReplaceAll(q, "+", "%20")
+	return "https://x.com/intent/tweet?" + q
+}
+
+// IsXAutomatedBlock reports whether X rejected a web-cookie publish with its
+// anti-automation restriction (error code 226) or daily send limit (error code 344),
+// where falling back to the official Web Intent composer is appropriate.
+func IsXAutomatedBlock(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "(226)") ||
+		strings.Contains(msg, "looks like it might be automated") ||
+		strings.Contains(msg, "(344)") ||
+		strings.Contains(msg, "daily limit for sending tweets")
+}
+
 func PublishX(ctx context.Context, cfg store.XSyndicationConfig, content string) (string, error) {
 	return PublishXWithMedia(ctx, cfg, content, nil)
 }

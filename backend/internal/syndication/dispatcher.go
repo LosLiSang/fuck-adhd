@@ -162,6 +162,19 @@ func dispatchContentWithMedia(ctx context.Context, cfg store.SyndicationConfig, 
 	}
 
 	if err != nil {
+		if p == "x" && IsXAutomatedBlock(err) {
+			intentURL := BuildXIntentURL(content)
+			reason := "X 触发反自动化限制 (226)"
+			if strings.Contains(err.Error(), "(344)") || strings.Contains(strings.ToLower(err.Error()), "daily limit") {
+				reason = "X 提示今日发推频率受限 (344)"
+			}
+			hint := reason + "，已生成官方预填链接，可点开手动发布"
+			if len(media) > 0 {
+				hint += "（含图片请手动粘贴或选图）"
+			}
+			log.Printf("[fuck-adhd][POSSE][Intent] platform=x memo=%d images=%d reason=%q fallback=web_intent", memoID, len(media), reason)
+			return "manual_intent", intentURL, hint
+		}
 		log.Printf("[fuck-adhd][POSSE][Error] platform=%s memo=%d err=%v", p, memoID, err)
 		return "failed", "", err.Error()
 	}

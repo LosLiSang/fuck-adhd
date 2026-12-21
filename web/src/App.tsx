@@ -574,9 +574,11 @@ export default function App() {
         memo={syndicateTarget}
         onClose={() => setSyndicateTarget(null)}
         onSyndicate={async (memoId, platforms) => {
-          await api.syndicateMemo(memoId, platforms);
+          const res = await api.syndicateMemo(memoId, platforms);
           await loadMemos();
-          showToast('已提交社交分发');
+          const hasManual = (res.syndications || []).some((s) => s.status === 'manual_intent');
+          showToast(hasManual ? '已生成 X 官方预填链接，点击打开即可发布' : '已提交社交分发');
+          return res.syndications || [];
         }}
       />
 

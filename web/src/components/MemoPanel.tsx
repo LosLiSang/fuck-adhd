@@ -47,19 +47,22 @@ function formatTimestamp(ms: number) {
 
 function renderSyndicationBadge(syn: Syndication) {
   const name = PLATFORM_LABEL[syn.platform] || syn.platform.toUpperCase();
-  const isOk = syn.status === 'published' || syn.status === 'mock_published';
+  const isManual = syn.status === 'manual_intent';
+  const isOk = syn.status === 'published' || syn.status === 'mock_published' || isManual;
   const badgeText =
     syn.status === 'published'
       ? `${name} ✓`
       : syn.status === 'mock_published'
         ? `${name} 模拟✓`
-        : syn.status === 'not_configured'
-          ? `${name} 未配置`
-          : `${name} ✗`;
+        : isManual
+          ? `${name} 去发布`
+          : syn.status === 'not_configured'
+            ? `${name} 未配置`
+            : `${name} ✗`;
   const cls =
     syn.status === 'published'
       ? 'bg-[var(--color-acid-lime)] text-black'
-      : syn.status === 'mock_published'
+      : syn.status === 'mock_published' || isManual
         ? 'bg-[var(--color-electric-cyan)] text-black'
         : syn.status === 'failed'
           ? 'bg-[var(--color-hot-pink)] text-white'
@@ -72,6 +75,7 @@ function renderSyndicationBadge(syn: Syndication) {
         href={syn.remote_url}
         target="_blank"
         rel="noreferrer"
+        title={syn.error || syn.remote_url}
         className={`inline-block border-2 border-[var(--color-ink)] px-1.5 py-0.5 text-[11px] font-bold no-underline ${cls}`}
       >
         {badgeText} ↗

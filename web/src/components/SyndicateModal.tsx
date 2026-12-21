@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { Memo } from '../types';
+import type { Memo, Syndication } from '../types';
 
 interface SyndicateModalProps {
   memo: Memo | null;
   onClose: () => void;
-  onSyndicate: (memoId: number, platforms: string[]) => Promise<void>;
+  onSyndicate: (memoId: number, platforms: string[]) => Promise<Syndication[]>;
 }
 
 const PLATFORMS = [
@@ -17,10 +17,12 @@ export function SyndicateModal({ memo, onClose, onSyndicate }: SyndicateModalPro
   const [selected, setSelected] = useState<string[]>(['x', 'bilibili']);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [manualLinks, setManualLinks] = useState<Syndication[]>([]);
 
   useEffect(() => {
     if (!memo) return;
     setError('');
+    setManualLinks([]);
   }, [memo]);
 
   if (!memo) return null;
@@ -39,7 +41,14 @@ export function SyndicateModal({ memo, onClose, onSyndicate }: SyndicateModalPro
     setSubmitting(true);
     setError('');
     try {
-      await onSyndicate(memo.id, selected);
+      const results = await onSyndicate(memo.id, selected);
+      const pendingManual = (results || []).filter(
+        (r) => r.status === 'manual_intent' && Boolean(r.remote_url)
+      );
+      if (pendingManual.length > 0) {
+        setManualLinks(pendingManual);
+        return;
+      }
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : '分发失败');
@@ -104,8 +113,28 @@ export function SyndicateModal({ memo, onClose, onSyndicate }: SyndicateModalPro
         </div>
 
         <p className="text-xs mb-3 opacity-80">
-          未填外部 Bridge URL 时默认走 <strong>本地模拟发送</strong>（标记为 <code>模拟✓</code>）；可在「推送设置 → 社交分发」填入实际发布适配器地址。
+          X 若触发风控 (226)，会自动生成官方预填链接，点一下即可手动点 Post。
         </p>
+
+        {manualLinks.length > 0 && (
+          <div className="border-2 border-[var(--color-ink)] bg-[var(--color-electric-cyan)] text-black p-3 mb-3 flex flex-col gap-2">
+            {manualLinks.map((syn) => (
+              <div key={syn.id} className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs font-bold">
+                  {syn.error || '已生成官方预填链接'}
+                </span>
+                <a
+                  href={syn.remote_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="nb-btn bg-[var(--color-acid-lime)] text-black px-3 py-1.5 text-xs no-underline"
+                >
+                  打开 {syn.platform.toUpperCase()} 发布 ↗
+                </a>
+              </div>
+            ))}
+          </div>
+        )}
 
         {error && (
           <div className="bg-[var(--color-hot-pink)] text-white border-2 border-[var(--color-ink)] px-2.5 py-1.5 text-xs font-bold mb-3">

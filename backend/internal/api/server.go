@@ -1167,7 +1167,7 @@ func (s *Server) handleAdminTestSyndication(w http.ResponseWriter, r *http.Reque
 	}
 	status, remoteURL, errMsg := syndication.TestPublishPlatform(r.Context(), cfg, platform, text)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":         status == "published" || status == "mock_published",
+		"ok":         status == "published" || status == "mock_published" || status == "manual_intent",
 		"platform":   platform,
 		"status":     status,
 		"remote_url": remoteURL,

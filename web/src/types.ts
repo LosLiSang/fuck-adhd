@@ -2,7 +2,7 @@ export interface Syndication {
   id: number;
   memo_id: number;
   platform: 'x' | 'bilibili' | 'netease' | string;
-  status: 'published' | 'mock_published' | 'failed' | 'not_configured' | string;
+  status: 'published' | 'mock_published' | 'manual_intent' | 'failed' | 'not_configured' | string;
   remote_url: string;
   error: string;
   created_at: number;

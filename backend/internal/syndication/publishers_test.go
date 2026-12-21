@@ -427,3 +427,69 @@ func TestXCookieVerifyAndPublishWithMedia(t *testing.T) {
 		t.Fatalf("unexpected direct rest_id URL: %s", directURL)
 	}
 }
+
+func TestXIntentFallbackOn226(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/CreateTweet") {
+			_, _ = w.Write([]byte(`{"errors":[{"message":"Authorization: This request looks like it might be automated. To protect our users from spam and other malicious activity, we can't complete this action right now. Please try again later. (226)"}]}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	origAPI := xWebAPIBase
+	xWebAPIBase = srv.URL
+	defer func() { xWebAPIBase = origAPI }()
+
+	cfg := store.SyndicationConfig{
+		X: store.XSyndicationConfig{
+			Enabled:   true,
+			DryRun:    false,
+			AuthToken: "tok_abc",
+			Ct0:       "ct0_xyz",
+		},
+	}
+
+	status, remoteURL, errMsg := dispatchContentWithMedia(
+		context.Background(),
+		cfg,
+		"x",
+		42,
+		"今天 随手记\n第二行",
+		nil,
+	)
+	if status != "manual_intent" {
+		t.Fatalf("status = %q, want manual_intent (err=%q)", status, errMsg)
+	}
+	wantPrefix := "https://x.com/intent/tweet?text="
+	if !strings.HasPrefix(remoteURL, wantPrefix) {
+		t.Fatalf("remoteURL = %q, want prefix %q", remoteURL, wantPrefix)
+	}
+	parsed, err := url.Parse(remoteURL)
+	if err != nil {
+		t.Fatalf("parse intent url: %v", err)
+	}
+	if got := parsed.Query().Get("text"); got != "今天 随手记\n第二行" {
+		t.Fatalf("intent text = %q, want %q", got, "今天 随手记\n第二行")
+	}
+	if strings.Contains(remoteURL, "+") {
+		t.Fatalf("expected %%20 spaces instead of '+': %s", remoteURL)
+	}
+
+	// Verify 344 daily limit also falls back cleanly with accurate reason.
+	srv344 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/CreateTweet") {
+			_, _ = w.Write([]byte(`{"errors":[{"message":"Authorization: You have reached your daily limit for sending Tweets and messages. Please try again later. (344)"}]}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv344.Close()
+	xWebAPIBase = srv344.URL
+
+	status344, url344, hint344 := dispatchContentWithMedia(context.Background(), cfg, "x", 43, "测试344", nil)
+	if status344 != "manual_intent" || !strings.HasPrefix(url344, wantPrefix) || !strings.Contains(hint344, "344") {
+		t.Fatalf("unexpected 344 fallback: status=%q url=%q hint=%q", status344, url344, hint344)
+	}
+}

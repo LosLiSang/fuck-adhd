@@ -1270,6 +1270,8 @@
         });
         if (res.status === 'published' || res.status === 'mock_published') {
           showResultBox(platform, true, `✅ <a href="${esc(res.remote_url)}" target="_blank">${esc(res.remote_url)}</a>`);
+        } else if (res.status === 'manual_intent' && res.remote_url) {
+          showResultBox(platform, true, `↗ <a href="${esc(res.remote_url)}" target="_blank">打开 ${esc(platform.toUpperCase())} 预填发帖 ↗</a><br>${esc(res.error || '')}`);
         } else {
           showResultBox(platform, false, `⚠ ${esc(res.error || res.status)}`);
         }
@@ -1455,10 +1457,12 @@
       }
       body.innerHTML = list.map(row => {
         const badgeCls = row.status === 'published' ? 'badge-ok'
-          : (row.status === 'mock_published' ? 'badge-warn' : 'badge-err');
-        const linkOrErr = row.remote_url
-          ? `<a href="${esc(row.remote_url)}" target="_blank">${esc(row.remote_url)}</a>`
-          : `<span style="color:#be123c">${esc(row.error || '-')}</span>`;
+          : (row.status === 'mock_published' || row.status === 'manual_intent' ? 'badge-warn' : 'badge-err');
+        const linkOrErr = row.status === 'manual_intent' && row.remote_url
+          ? `<a href="${esc(row.remote_url)}" target="_blank">去 ${esc(row.platform.toUpperCase())} 发布 ↗</a>`
+          : row.remote_url
+            ? `<a href="${esc(row.remote_url)}" target="_blank">${esc(row.remote_url)}</a>`
+            : `<span style="color:#be123c">${esc(row.error || '-')}</span>`;
         return `<tr>
           <td data-label="ID" class="mono">#${row.id}</td>
           <td data-label="平台"><strong>${esc(row.platform.toUpperCase())}</strong></td>
