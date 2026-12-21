@@ -34,6 +34,21 @@ const (
 	xCreateTweetQueryID = "poHXzt5F8IDQiUpKL2R0QQ"
 )
 
+var xCreateTweetRelayVars = map[string]bool{
+	"__relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider":                                 true,
+	"__relay_internal__pv__replydownvoteenabledrelayprovider":                                                false,
+	"__relay_internal__pv__xclientsfeaturestweetcomponentspostctapostctafetchenabledrelayprovider":           false,
+	"__relay_internal__pv__xclientsfeaturestweetcomponentsgrokanalyzepostrelayprovider":                      false,
+	"__relay_internal__pv__xclientsfeaturestranslationgroktranslatedpostenabledrelayprovider":                false,
+	"__relay_internal__pv__xclientsfeaturestranslationnoteautotranslationenabledrelayprovider":               false,
+	"__relay_internal__pv__brandpartnerlabelenabledrelayprovider":                                            false,
+	"__relay_internal__pv__brandpartnerreviewenabledrelayprovider":                                           false,
+	"__relay_internal__pv__xclientsfeaturestweetcomponentsmediavideochaptersfetchenabledrelayprovider":       false,
+	"__relay_internal__pv__composerv2enabledrelayprovider":                                                   false,
+	"__relay_internal__pv__xclientsfeaturestweetliveeventpostcontextliveeventpostcontextenabledrelayprovider": false,
+	"__relay_internal__pv__xclientsfeaturestweetsportspostcontextenabledrelayprovider":                       false,
+}
+
 func resolveXWebAuth(cfg store.XSyndicationConfig) (cookieHeader string, authToken string, ct0 string) {
 	cookies := parseCookieMap(cfg.Cookie)
 	authToken = strings.TrimSpace(cfg.AuthToken)
@@ -568,9 +583,10 @@ func publishXWithCookie(ctx context.Context, cfg store.XSyndicationConfig, conte
 	}
 
 	vars := map[string]any{
-		"tweet_text":                strings.TrimSpace(content),
-		"dark_request":              false,
-		"semantic_annotation_ids": []any{},
+		"tweet_text": strings.TrimSpace(content),
+	}
+	for k, v := range xCreateTweetRelayVars {
+		vars[k] = v
 	}
 	if len(mediaEntities) > 0 {
 		vars["media"] = map[string]any{
@@ -581,8 +597,9 @@ func publishXWithCookie(ctx context.Context, cfg store.XSyndicationConfig, conte
 
 	endpoint := strings.TrimRight(xWebAPIBase, "/") + "/graphql/" + xCreateTweetQueryID + "/CreateTweet"
 	payload, _ := json.Marshal(map[string]any{
-		"variables": vars,
-		"queryId":   xCreateTweetQueryID,
+		"operationName": "CreateTweet",
+		"variables":     vars,
+		"queryId":       xCreateTweetQueryID,
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
@@ -606,6 +623,7 @@ func publishXWithCookie(ctx context.Context, cfg store.XSyndicationConfig, conte
 		Data struct {
 			CreateTweet struct {
 				TweetResults struct {
+					RestID string `json:"rest_id"`
 					Result struct {
 						RestID string `json:"rest_id"`
 						Tweet  struct {
@@ -622,7 +640,10 @@ func publishXWithCookie(ctx context.Context, cfg store.XSyndicationConfig, conte
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return "", fmt.Errorf("decode x web publish response: %w", err)
 	}
-	restID := parsed.Data.CreateTweet.TweetResults.Result.RestID
+	restID := parsed.Data.CreateTweet.TweetResults.RestID
+	if restID == "" {
+		restID = parsed.Data.CreateTweet.TweetResults.Result.RestID
+	}
 	if restID == "" {
 		restID = parsed.Data.CreateTweet.TweetResults.Result.Tweet.RestID
 	}

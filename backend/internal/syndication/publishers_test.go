@@ -313,6 +313,7 @@ func TestXCookieVerifyAndPublishWithMedia(t *testing.T) {
 
 	var seenInit, seenAppend, seenFinalize bool
 	var seenCreateBody string
+	returnTopLevelRestID := false
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("x-csrf-token") != "ct0_xyz" ||
@@ -349,7 +350,11 @@ func TestXCookieVerifyAndPublishWithMedia(t *testing.T) {
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/CreateTweet"):
 			raw, _ := io.ReadAll(r.Body)
 			seenCreateBody = string(raw)
-			_, _ = w.Write([]byte(`{"data":{"create_tweet":{"tweet_results":{"result":{"rest_id":"200123456"}}}}}`))
+			if returnTopLevelRestID {
+				_, _ = w.Write([]byte(`{"data":{"create_tweet":{"tweet_results":{"rest_id":"200999888"}}}}`))
+			} else {
+				_, _ = w.Write([]byte(`{"data":{"create_tweet":{"tweet_results":{"result":{"rest_id":"200123456"}}}}}`))
+			}
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -388,5 +393,37 @@ func TestXCookieVerifyAndPublishWithMedia(t *testing.T) {
 	}
 	if !strings.Contains(seenCreateBody, `"99001122"`) || !strings.Contains(seenCreateBody, "X Cookie 发推测试") {
 		t.Fatalf("unexpected CreateTweet payload: %s", seenCreateBody)
+	}
+	if strings.Contains(seenCreateBody, `"dark_request"`) {
+		t.Fatalf("CreateTweet payload should not include dark_request: %s", seenCreateBody)
+	}
+	var createPayload struct {
+		OperationName string         `json:"operationName"`
+		QueryID       string         `json:"queryId"`
+		Variables     map[string]any `json:"variables"`
+	}
+	if err := json.Unmarshal([]byte(seenCreateBody), &createPayload); err != nil {
+		t.Fatalf("decode CreateTweet payload: %v", err)
+	}
+	if createPayload.OperationName != "CreateTweet" || createPayload.QueryID != xCreateTweetQueryID {
+		t.Fatalf("unexpected CreateTweet envelope: %+v", createPayload)
+	}
+	for k, want := range xCreateTweetRelayVars {
+		got, ok := createPayload.Variables[k]
+		if !ok {
+			t.Fatalf("missing Relay variable %s in CreateTweet payload", k)
+		}
+		if b, isBool := got.(bool); !isBool || b != want {
+			t.Fatalf("Relay variable %s = %#v, want %v", k, got, want)
+		}
+	}
+
+	returnTopLevelRestID = true
+	directURL, err := PublishXWithMedia(context.Background(), cfg, "Direct rest_id", nil)
+	if err != nil {
+		t.Fatalf("PublishXWithMedia top-level rest_id error: %v", err)
+	}
+	if directURL != "https://x.com/i/web/status/200999888" {
+		t.Fatalf("unexpected direct rest_id URL: %s", directURL)
 	}
 }
