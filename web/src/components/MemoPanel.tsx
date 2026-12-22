@@ -119,7 +119,6 @@ export function MemoPanel({
   const [uploading, setUploading] = useState(false);
   const [uploadNote, setUploadNote] = useState('');
   const [uploadError, setUploadError] = useState('');
-  const [previewMode, setPreviewMode] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -168,7 +167,6 @@ export function MemoPanel({
     await onCreate(combinedDraft);
     setDraftText('');
     setDraftImages([]);
-    setPreviewMode(false);
     setUploadNote('');
     setUploadError('');
     localStorage.removeItem('fn_memo_draft');
@@ -177,28 +175,15 @@ export function MemoPanel({
     }
   };
 
-  const applyFormat = (kind: 'bold' | 'list' | 'quote' | 'code' | 'tag') => {
+  const insertTag = () => {
     const el = composerRef.current;
-    if (previewMode) setPreviewMode(false);
     const start = el?.selectionStart ?? draftText.length;
     const end = el?.selectionEnd ?? draftText.length;
     const selected = draftText.slice(start, end);
     const before = draftText.slice(0, start);
     const after = draftText.slice(end);
-
-    let insert = '';
-    if (kind === 'bold') insert = `**${selected || '加粗文字'}**`;
-    else if (kind === 'code') insert = selected.includes('\n') ? `\`\`\`\n${selected}\n\`\`\`` : `\`${selected || '代码'}\``;
-    else if (kind === 'list') {
-      const nl = before && !before.endsWith('\n') ? '\n' : '';
-      insert = `${nl}- ${selected || '条目'}`;
-    } else if (kind === 'quote') {
-      const nl = before && !before.endsWith('\n') ? '\n' : '';
-      insert = `${nl}> ${selected || '引用'}`;
-    } else if (kind === 'tag') {
-      const sp = before && !/\s$/.test(before) ? ' ' : '';
-      insert = `${sp}#${selected || '标签'} `;
-    }
+    const sp = before && !/\s$/.test(before) ? ' ' : '';
+    const insert = `${sp}#${selected || '标签'} `;
 
     setDraftText(`${before}${insert}${after}`);
     requestAnimationFrame(() => {
@@ -303,8 +288,8 @@ export function MemoPanel({
           }}
         />
 
-        {/* Compact mobile-friendly formatting toolbar */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        {/* Compact toolbar: image and tag only */}
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             disabled={uploading}
@@ -313,76 +298,42 @@ export function MemoPanel({
           >
             {uploading ? '上传中…' : '🖼 图片'}
           </button>
-          <button type="button" onClick={() => applyFormat('bold')} className="nb-btn px-2 py-1 text-xs shrink-0 font-extrabold">
-            B
-          </button>
-          <button type="button" onClick={() => applyFormat('list')} className="nb-btn px-2 py-1 text-xs shrink-0">
-            清单
-          </button>
-          <button type="button" onClick={() => applyFormat('quote')} className="nb-btn px-2 py-1 text-xs shrink-0">
-            引用
-          </button>
-          <button type="button" onClick={() => applyFormat('code')} className="nb-btn px-2 py-1 text-xs shrink-0 font-mono">
-            {'</>'}
-          </button>
-          <button type="button" onClick={() => applyFormat('tag')} className="nb-btn px-2 py-1 text-xs shrink-0">
+          <button type="button" onClick={insertTag} className="nb-btn px-2.5 py-1 text-xs shrink-0">
             #标签
-          </button>
-          <button
-            type="button"
-            aria-pressed={previewMode}
-            onClick={() => setPreviewMode((v) => !v)}
-            className={`nb-btn px-2.5 py-1 text-xs shrink-0 ml-auto ${
-              previewMode ? '!bg-[var(--color-ink)] !text-[var(--color-on-ink)]' : ''
-            }`}
-          >
-            {previewMode ? '继续写' : '预览'}
           </button>
         </div>
 
-        {previewMode ? (
-          <div className="min-h-[92px] p-3 border-2 border-[var(--color-ink)] bg-[var(--color-paper)]">
-            {combinedDraft ? (
-              <MemoMarkdown content={combinedDraft} onSelectTag={onSearchChange} />
-            ) : (
-              <div className="text-xs font-bold opacity-60">
-                还没有内容，切回「继续写」打字、选图或 Ctrl+V 粘贴截图。
-              </div>
-            )}
-          </div>
-        ) : (
-          <textarea
-            ref={composerRef}
-            aria-label="动态内容"
-            rows={3}
-            value={draftText}
-            onChange={(e) => {
-              setDraftText(e.target.value);
-              autoResize(e.target);
-            }}
-            onPaste={(e) => {
-              const items = Array.from(e.clipboardData?.items || []);
-              const imgFiles = items
-                .filter((it) => it.kind === 'file' && it.type.startsWith('image/'))
-                .map((it) => it.getAsFile())
-                .filter((f): f is File => Boolean(f));
-              if (imgFiles.length > 0) {
-                e.preventDefault();
-                void uploadImageFiles(imgFiles);
-              }
-            }}
-            onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                e.preventDefault();
-                handleSaveNew(e);
-              }
-            }}
-            placeholder="发一条动态，支持 Markdown、#标签、手机选图自动压缩，Ctrl+V 直接贴图。"
-            className="nb-input w-full p-3 text-sm resize-none min-h-[92px] overflow-hidden"
-          />
-        )}
+        <textarea
+          ref={composerRef}
+          aria-label="动态内容"
+          rows={3}
+          value={draftText}
+          onChange={(e) => {
+            setDraftText(e.target.value);
+            autoResize(e.target);
+          }}
+          onPaste={(e) => {
+            const items = Array.from(e.clipboardData?.items || []);
+            const imgFiles = items
+              .filter((it) => it.kind === 'file' && it.type.startsWith('image/'))
+              .map((it) => it.getAsFile())
+              .filter((f): f is File => Boolean(f));
+            if (imgFiles.length > 0) {
+              e.preventDefault();
+              void uploadImageFiles(imgFiles);
+            }
+          }}
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+              e.preventDefault();
+              handleSaveNew(e);
+            }
+          }}
+          placeholder="发一条动态，支持 #标签、选图自动压缩，Ctrl+V 直接贴图。"
+          className="nb-input w-full p-3 text-sm resize-none min-h-[92px] overflow-y-auto"
+        />
 
-        {!previewMode && draftImages.length > 0 && (
+        {draftImages.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {draftImages.map((img, idx) => (
               <div

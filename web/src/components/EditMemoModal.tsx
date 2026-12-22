@@ -7,7 +7,6 @@ import {
   formatBytes,
   splitMemoImages,
 } from '../utils/image';
-import { MemoMarkdown } from './MemoMarkdown';
 
 interface EditMemoModalProps {
   memo: Memo | null;
@@ -28,7 +27,6 @@ export function EditMemoModal({
 }: EditMemoModalProps) {
   const [text, setText] = useState('');
   const [images, setImages] = useState<Array<{ alt: string; url: string }>>([]);
-  const [previewMode, setPreviewMode] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadNote, setUploadNote] = useState('');
   const [error, setError] = useState('');
@@ -43,7 +41,6 @@ export function EditMemoModal({
     const parsed = splitMemoImages(memo.content);
     setText(parsed.text);
     setImages(parsed.images.map((i) => ({ alt: i.alt, url: i.url })));
-    setPreviewMode(false);
     setUploading(false);
     setUploadNote('');
     setError('');
@@ -62,28 +59,15 @@ export function EditMemoModal({
 
   const combinedContent = composeMemoContent(text, images);
 
-  const applyWrapOrLine = (kind: 'bold' | 'list' | 'quote' | 'code' | 'tag') => {
+  const insertTag = () => {
     const el = textareaRef.current;
-    if (previewMode) setPreviewMode(false);
     const start = el?.selectionStart ?? text.length;
     const end = el?.selectionEnd ?? text.length;
     const selected = text.slice(start, end);
     const before = text.slice(0, start);
     const after = text.slice(end);
-
-    let insert = '';
-    if (kind === 'bold') insert = `**${selected || '加粗文字'}**`;
-    else if (kind === 'code') insert = selected.includes('\n') ? `\`\`\`\n${selected}\n\`\`\`` : `\`${selected || '代码'}\``;
-    else if (kind === 'list') {
-      const nl = before && !before.endsWith('\n') ? '\n' : '';
-      insert = `${nl}- ${selected || '条目'}`;
-    } else if (kind === 'quote') {
-      const nl = before && !before.endsWith('\n') ? '\n' : '';
-      insert = `${nl}> ${selected || '引用'}`;
-    } else if (kind === 'tag') {
-      const sp = before && !/\s$/.test(before) ? ' ' : '';
-      insert = `${sp}#${selected || '标签'} `;
-    }
+    const sp = before && !/\s$/.test(before) ? ' ' : '';
+    const insert = `${sp}#${selected || '标签'} `;
 
     const next = `${before}${insert}${after}`;
     setText(next);
@@ -223,8 +207,8 @@ export function EditMemoModal({
           </div>
         </div>
 
-        {/* Mobile-friendly compact formatting toolbar */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        {/* Compact toolbar: image and tag only */}
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             disabled={uploading}
@@ -233,69 +217,37 @@ export function EditMemoModal({
           >
             {uploading ? '上传中…' : '+ 图片'}
           </button>
-          <button type="button" onClick={() => applyWrapOrLine('bold')} className="nb-btn px-2 py-1 text-xs shrink-0 font-extrabold">
-            B
-          </button>
-          <button type="button" onClick={() => applyWrapOrLine('list')} className="nb-btn px-2 py-1 text-xs shrink-0">
-            清单
-          </button>
-          <button type="button" onClick={() => applyWrapOrLine('quote')} className="nb-btn px-2 py-1 text-xs shrink-0">
-            引用
-          </button>
-          <button type="button" onClick={() => applyWrapOrLine('code')} className="nb-btn px-2 py-1 text-xs shrink-0 font-mono">
-            {'</>'}
-          </button>
-          <button type="button" onClick={() => applyWrapOrLine('tag')} className="nb-btn px-2 py-1 text-xs shrink-0">
+          <button type="button" onClick={insertTag} className="nb-btn px-2.5 py-1 text-xs shrink-0">
             #标签
-          </button>
-          <button
-            type="button"
-            aria-pressed={previewMode}
-            onClick={() => setPreviewMode((v) => !v)}
-            className={`nb-btn px-2.5 py-1 text-xs shrink-0 ml-auto ${
-              previewMode ? '!bg-[var(--color-ink)] !text-[var(--color-on-ink)]' : ''
-            }`}
-          >
-            {previewMode ? '继续编辑' : '预览'}
           </button>
         </div>
 
-        {previewMode ? (
-          <div className="min-h-[120px] p-3 border-2 border-[var(--color-ink)] bg-[var(--color-paper)]">
-            {combinedContent ? (
-              <MemoMarkdown content={combinedContent} />
-            ) : (
-              <div className="text-xs font-bold opacity-60">内容为空</div>
-            )}
-          </div>
-        ) : (
-          <textarea
-            ref={textareaRef}
-            aria-label="编辑动态文字"
-            rows={5}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onPaste={(e) => {
-              const items = Array.from(e.clipboardData?.items || []);
-              const imgFiles = items
-                .filter((it) => it.kind === 'file' && it.type.startsWith('image/'))
-                .map((it) => it.getAsFile())
-                .filter((f): f is File => Boolean(f));
-              if (imgFiles.length > 0) {
-                e.preventDefault();
-                void handleUploadFiles(imgFiles);
-              }
-            }}
-            onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                e.preventDefault();
-                void handleSubmit();
-              }
-            }}
-            placeholder="写下你的动态… 可直接粘贴图片或点击上方「+ 图片」。"
-            className="nb-input w-full p-3 text-sm min-h-[120px] resize-y"
-          />
-        )}
+        <textarea
+          ref={textareaRef}
+          aria-label="编辑动态文字"
+          rows={5}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            const items = Array.from(e.clipboardData?.items || []);
+            const imgFiles = items
+              .filter((it) => it.kind === 'file' && it.type.startsWith('image/'))
+              .map((it) => it.getAsFile())
+              .filter((f): f is File => Boolean(f));
+            if (imgFiles.length > 0) {
+              e.preventDefault();
+              void handleUploadFiles(imgFiles);
+            }
+          }}
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+              e.preventDefault();
+              void handleSubmit();
+            }
+          }}
+          placeholder="写下你的动态… 可直接粘贴图片或点击上方「+ 图片」。"
+          className="nb-input w-full p-3 text-sm min-h-[120px] resize-y"
+        />
 
         {/* Visual image manager */}
         {images.length > 0 && (

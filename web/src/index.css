@@ -51,10 +51,12 @@ body {
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.6;
-  overflow-x: hidden;
-  overscroll-behavior-y: contain;
   -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
+}
+
+body {
+  overflow-x: clip;
 }
 
 button,
