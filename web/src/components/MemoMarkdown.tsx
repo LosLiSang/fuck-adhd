@@ -1,4 +1,5 @@
 import React from 'react';
+import { splitMemoImages } from '../utils/image';
 
 interface MemoMarkdownProps {
   content: string;
@@ -148,7 +149,9 @@ function renderInline(
 }
 
 export function MemoMarkdown({ content, onSelectTag, onImageClick }: MemoMarkdownProps) {
-  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const { text: bodyText, images: allImages } = splitMemoImages(content);
+  const safeImages = allImages.filter((img) => isSafeMediaUrl(img.url));
+  const lines = bodyText.replace(/\r\n/g, '\n').split('\n');
   const blocks: React.ReactNode[] = [];
   let i = 0;
   let bIdx = 0;
@@ -277,5 +280,97 @@ export function MemoMarkdown({ content, onSelectTag, onImageClick }: MemoMarkdow
     );
   }
 
-  return <div className="text-sm leading-relaxed space-y-1.5 break-words">{blocks}</div>;
+  const renderImageGrid = () => {
+    const count = safeImages.length;
+    if (count === 0) return null;
+
+    if (count === 1) {
+      const img = safeImages[0];
+      const node = (
+        <img
+          src={img.url}
+          alt={img.alt}
+          loading="lazy"
+          className="max-h-[280px] max-w-full object-contain border-2 border-[var(--color-ink)] bg-[var(--color-paper)] shadow-[3px_3px_0_0_var(--color-ink)] hover:opacity-90"
+        />
+      );
+      return (
+        <div className="pt-1">
+          {onImageClick ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onImageClick(img.url);
+              }}
+              title="点击编辑或删除图片"
+              className="block max-w-full p-0 border-0 bg-transparent cursor-pointer text-left"
+            >
+              {node}
+            </button>
+          ) : (
+            <a href={img.url} target="_blank" rel="noreferrer" className="block max-w-full">
+              {node}
+            </a>
+          )}
+        </div>
+      );
+    }
+
+    // 2 images -> 2 cols; 3 images -> 3 cols (single row); 4 images -> 2x2 grid; 5+ -> 3-col 9-grid
+    const gridCls =
+      count === 2
+        ? 'grid-cols-2 max-w-[360px]'
+        : count === 4
+          ? 'grid-cols-2 max-w-[300px]'
+          : 'grid-cols-3 max-w-[420px]';
+
+    return (
+      <div className={`grid gap-1.5 pt-1 ${gridCls}`}>
+        {safeImages.map((img, idx) => {
+          const thumb = (
+            <img
+              src={img.url}
+              alt={img.alt}
+              loading="lazy"
+              className="w-full h-full object-cover block"
+            />
+          );
+          const cellCls =
+            'aspect-square w-full overflow-hidden border-2 border-[var(--color-ink)] bg-[var(--color-slab)] p-0 hover:opacity-90 transition-opacity';
+          return onImageClick ? (
+            <button
+              key={`${img.url}-${idx}`}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onImageClick(img.url);
+              }}
+              title="点击编辑或删除图片"
+              className={`${cellCls} cursor-pointer block`}
+            >
+              {thumb}
+            </button>
+          ) : (
+            <a
+              key={`${img.url}-${idx}`}
+              href={img.url}
+              target="_blank"
+              rel="noreferrer"
+              className={`${cellCls} block`}
+            >
+              {thumb}
+            </a>
+          );
+        })}
+      </div>
+    );
+  };
+
+  return (
+    <div className="text-sm leading-relaxed space-y-1.5 break-words">
+      {blocks}
+      {renderImageGrid()}
+    </div>
+  );
 }

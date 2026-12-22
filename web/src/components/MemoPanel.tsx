@@ -288,7 +288,7 @@ export function MemoPanel({
           }}
         />
 
-        {/* Compact toolbar: image and tag only */}
+        {/* Compact toolbar: image, tag, and live char count */}
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -301,6 +301,9 @@ export function MemoPanel({
           <button type="button" onClick={insertTag} className="nb-btn px-2.5 py-1 text-xs shrink-0">
             #标签
           </button>
+          <span className="ml-auto text-[11px] font-mono font-bold tabular-nums opacity-75">
+            {Array.from(draftText).length} 字
+          </span>
         </div>
 
         <textarea
@@ -334,11 +337,17 @@ export function MemoPanel({
         />
 
         {draftImages.length > 0 && (
-          <div className="flex flex-wrap gap-2">
+          <div
+            className={`grid gap-1.5 ${
+              draftImages.length === 2 || draftImages.length === 4
+                ? 'grid-cols-2 max-w-[240px]'
+                : 'grid-cols-3 max-w-[300px]'
+            }`}
+          >
             {draftImages.map((img, idx) => (
               <div
                 key={`${img.url}-${idx}`}
-                className="relative w-20 h-20 border-2 border-[var(--color-ink)] bg-[var(--color-paper)] p-0.5"
+                className="relative aspect-square border-2 border-[var(--color-ink)] bg-[var(--color-paper)] p-0.5"
               >
                 <img src={img.url} alt={img.alt} className="w-full h-full object-cover" />
                 <button

@@ -36,6 +36,13 @@ export function EditMemoModal({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const autoResizeTextarea = (el: HTMLTextAreaElement | null) => {
+    if (!el) return;
+    el.style.height = 'auto';
+    const maxH = Math.max(220, Math.round(window.innerHeight * 0.48));
+    el.style.height = `${Math.min(maxH, Math.max(160, el.scrollHeight))}px`;
+  };
+
   useEffect(() => {
     if (!memo) return;
     const parsed = splitMemoImages(memo.content);
@@ -48,16 +55,18 @@ export function EditMemoModal({
     setConfirmDelete(false);
     setIsDragging(false);
 
-    if (!focusImageUrl) {
-      requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      autoResizeTextarea(textareaRef.current);
+      if (!focusImageUrl) {
         textareaRef.current?.focus({ preventScroll: true });
-      });
-    }
+      }
+    });
   }, [memo, focusImageUrl]);
 
   if (!memo) return null;
 
   const combinedContent = composeMemoContent(text, images);
+  const charCount = Array.from(text).length;
 
   const insertTag = () => {
     const el = textareaRef.current;
@@ -76,6 +85,7 @@ export function EditMemoModal({
       textareaRef.current.focus();
       const pos = before.length + insert.length;
       textareaRef.current.setSelectionRange(pos, pos);
+      autoResizeTextarea(textareaRef.current);
     });
   };
 
@@ -165,7 +175,7 @@ export function EditMemoModal({
           const files = Array.from(e.dataTransfer.files || []);
           if (files.length > 0) void handleUploadFiles(files);
         }}
-        className={`nb-panel w-full max-w-[540px] max-h-[90vh] overflow-y-auto p-4 md:p-5 flex flex-col gap-3 ${
+        className={`nb-panel w-full max-w-[600px] max-h-[92vh] overflow-y-auto p-4 md:p-5 flex flex-col gap-3 ${
           isDragging ? 'outline-3 outline-dashed outline-[var(--color-hot-pink)]' : ''
         }`}
       >
@@ -207,7 +217,7 @@ export function EditMemoModal({
           </div>
         </div>
 
-        {/* Compact toolbar: image and tag only */}
+        {/* Compact toolbar: image, tag, and live char count */}
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -220,14 +230,20 @@ export function EditMemoModal({
           <button type="button" onClick={insertTag} className="nb-btn px-2.5 py-1 text-xs shrink-0">
             #标签
           </button>
+          <span className="ml-auto text-[11px] font-mono font-bold tabular-nums opacity-75">
+            {charCount} 字
+          </span>
         </div>
 
         <textarea
           ref={textareaRef}
           aria-label="编辑动态文字"
-          rows={5}
+          rows={6}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            autoResizeTextarea(e.target);
+          }}
           onPaste={(e) => {
             const items = Array.from(e.clipboardData?.items || []);
             const imgFiles = items
@@ -246,7 +262,7 @@ export function EditMemoModal({
             }
           }}
           placeholder="写下你的动态… 可直接粘贴图片或点击上方「+ 图片」。"
-          className="nb-input w-full p-3 text-sm min-h-[120px] resize-y"
+          className="nb-input w-full p-3 text-sm leading-relaxed min-h-[160px] overflow-y-auto resize-none"
         />
 
         {/* Visual image manager */}
@@ -255,7 +271,11 @@ export function EditMemoModal({
             <div className="text-[11px] font-bold opacity-80">
               已附图片（{images.length} 张 · 点「×」直接移除）
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <div
+              className={`grid gap-2 ${
+                images.length === 2 || images.length === 4 ? 'grid-cols-2' : 'grid-cols-3'
+              }`}
+            >
               {images.map((img, idx) => {
                 const isFocused = Boolean(focusImageUrl && focusImageUrl === img.url);
                 return (
