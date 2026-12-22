@@ -3,6 +3,7 @@ import React from 'react';
 interface MemoMarkdownProps {
   content: string;
   onSelectTag?: (tag: string) => void;
+  onImageClick?: (url: string) => void;
 }
 
 function isSafeMediaUrl(url: string): boolean {
@@ -16,7 +17,8 @@ function isSafeLinkUrl(url: string): boolean {
 function renderInline(
   text: string,
   onSelectTag?: (tag: string) => void,
-  keyPrefix = 'in'
+  keyPrefix = 'in',
+  onImageClick?: (url: string) => void
 ): React.ReactNode[] {
   const tokenRe =
     /(!\[([^\]]*)\]\(([^)\s]+)\)|`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*|\[([^\]]+)\]\(([^)\s]+)\)|#[\p{L}\p{N}_-]+)/gu;
@@ -37,22 +39,44 @@ function renderInline(
       const alt = match[2] || '图片';
       const src = match[3];
       if (isSafeMediaUrl(src)) {
-        out.push(
-          <a
-            key={key}
-            href={src}
-            target="_blank"
-            rel="noreferrer"
-            className="block my-2 max-w-full"
-          >
-            <img
-              src={src}
-              alt={alt}
-              loading="lazy"
-              className="max-h-[320px] max-w-full object-contain border-2 border-[var(--color-ink)] bg-[var(--color-paper)] shadow-[3px_3px_0_0_var(--color-ink)]"
-            />
-          </a>
-        );
+        if (onImageClick) {
+          out.push(
+            <button
+              key={key}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onImageClick(src);
+              }}
+              title="点击编辑或删除图片"
+              className="block my-2 max-w-full p-0 border-0 bg-transparent cursor-pointer text-left"
+            >
+              <img
+                src={src}
+                alt={alt}
+                loading="lazy"
+                className="max-h-[320px] max-w-full object-contain border-2 border-[var(--color-ink)] bg-[var(--color-paper)] shadow-[3px_3px_0_0_var(--color-ink)] hover:opacity-90"
+              />
+            </button>
+          );
+        } else {
+          out.push(
+            <a
+              key={key}
+              href={src}
+              target="_blank"
+              rel="noreferrer"
+              className="block my-2 max-w-full"
+            >
+              <img
+                src={src}
+                alt={alt}
+                loading="lazy"
+                className="max-h-[320px] max-w-full object-contain border-2 border-[var(--color-ink)] bg-[var(--color-paper)] shadow-[3px_3px_0_0_var(--color-ink)]"
+              />
+            </a>
+          );
+        }
       } else {
         out.push(full);
       }
@@ -87,6 +111,7 @@ function renderInline(
             href={href}
             target="_blank"
             rel="noreferrer"
+            onClick={(e) => e.stopPropagation()}
             className="underline decoration-2 underline-offset-2 font-bold hover:bg-[var(--color-acid-lime)] hover:text-black px-0.5"
           >
             {label}
@@ -100,7 +125,10 @@ function renderInline(
         <button
           key={key}
           type="button"
-          onClick={() => onSelectTag?.(full)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelectTag?.(full);
+          }}
           className="inline-block bg-[var(--color-electric-cyan)] text-black border-2 border-[var(--color-ink)] px-1.5 py-0 mx-0.5 text-xs font-bold cursor-pointer hover:bg-[var(--color-acid-lime)]"
         >
           {full}
@@ -119,7 +147,7 @@ function renderInline(
   return out;
 }
 
-export function MemoMarkdown({ content, onSelectTag }: MemoMarkdownProps) {
+export function MemoMarkdown({ content, onSelectTag, onImageClick }: MemoMarkdownProps) {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   const blocks: React.ReactNode[] = [];
   let i = 0;
@@ -165,7 +193,7 @@ export function MemoMarkdown({ content, onSelectTag }: MemoMarkdownProps) {
             : 'nb-heading text-sm mt-1.5 mb-0.5';
       blocks.push(
         <div key={`h-${bIdx++}`} className={cls}>
-          {renderInline(hMatch[2], onSelectTag, `h-${bIdx}`)}
+          {renderInline(hMatch[2], onSelectTag, `h-${bIdx}`, onImageClick)}
         </div>
       );
       i++;
@@ -184,7 +212,7 @@ export function MemoMarkdown({ content, onSelectTag }: MemoMarkdownProps) {
           className="my-1.5 pl-2.5 py-1 border-l-4 border-[var(--color-ink)] bg-[var(--color-paper)] text-xs opacity-90"
         >
           {quoteLines.map((ql, qi) => (
-            <div key={qi}>{renderInline(ql, onSelectTag, `q-${bIdx}-${qi}`)}</div>
+            <div key={qi}>{renderInline(ql, onSelectTag, `q-${bIdx}-${qi}`, onImageClick)}</div>
           ))}
         </blockquote>
       );
@@ -216,7 +244,7 @@ export function MemoMarkdown({ content, onSelectTag }: MemoMarkdownProps) {
                 </span>
               )}
               <span className={it.checked ? 'line-through opacity-70' : ''}>
-                {renderInline(it.text, onSelectTag, `li-${bIdx}-${idx}`)}
+                {renderInline(it.text, onSelectTag, `li-${bIdx}-${idx}`, onImageClick)}
               </span>
             </li>
           ))}
@@ -242,7 +270,7 @@ export function MemoMarkdown({ content, onSelectTag }: MemoMarkdownProps) {
         {paraLines.map((pl, pi) => (
           <React.Fragment key={pi}>
             {pi > 0 && '\n'}
-            {renderInline(pl, onSelectTag, `p-${bIdx}-${pi}`)}
+            {renderInline(pl, onSelectTag, `p-${bIdx}-${pi}`, onImageClick)}
           </React.Fragment>
         ))}
       </div>

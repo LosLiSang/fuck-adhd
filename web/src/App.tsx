@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, UnauthorizedError } from './api';
 import { AuthModal } from './components/AuthModal';
+import { EditMemoModal } from './components/EditMemoModal';
 import { EditTodoModal } from './components/EditTodoModal';
 import { MemoPanel } from './components/MemoPanel';
 import { MobileFocusView } from './components/MobileFocusView';
@@ -50,6 +51,8 @@ export default function App() {
   const [syndicateTarget, setSyndicateTarget] = useState<Memo | null>(null);
   const [nextRoundTarget, setNextRoundTarget] = useState<Todo | null>(null);
   const [editTarget, setEditTarget] = useState<Todo | null>(null);
+  const [editMemoTarget, setEditMemoTarget] = useState<Memo | null>(null);
+  const [editMemoFocusImage, setEditMemoFocusImage] = useState<string | null>(null);
   const [activeAlert, setActiveAlert] = useState<ReminderEvent | null>(null);
   const [toast, setToast] = useState('');
   const [soundEnabled, setSoundEnabled] = useState(
@@ -512,16 +515,11 @@ export default function App() {
               await api.createMemo(content);
               vibrate(40);
               await loadMemos();
-              showToast('已存');
+              showToast('已发布');
             }}
-            onUpdate={async (id, content) => {
-              await api.updateMemo(id, content);
-              await loadMemos();
-              showToast('已更新');
-            }}
-            onDelete={async (id) => {
-              await api.deleteMemo(id);
-              await loadMemos();
+            onEdit={(m, focusImg) => {
+              setEditMemoFocusImage(focusImg ?? null);
+              setEditMemoTarget(m);
             }}
             onOpenSyndicate={(m) => setSyndicateTarget(m)}
           />
@@ -563,7 +561,7 @@ export default function App() {
             mobileTab === 'memo' ? 'nb-btn-primary' : ''
           }`}
         >
-          <span>✎ 随手记</span>
+          <span>✎ 动态</span>
           <span className="px-1.5 py-0 bg-[var(--color-ink)] text-[var(--color-on-ink)] text-[10px]">
             {memos.length}
           </span>
@@ -591,6 +589,26 @@ export default function App() {
           await loadTodos();
           showToast(`⏭ 已进入第 ${res.todo.round ?? 2} 步，到点提醒你跟进`);
         }}
+      />
+
+      <EditMemoModal
+        memo={editMemoTarget}
+        focusImageUrl={editMemoFocusImage}
+        onClose={() => {
+          setEditMemoTarget(null);
+          setEditMemoFocusImage(null);
+        }}
+        onSave={async (id, content) => {
+          await api.updateMemo(id, content);
+          await loadMemos();
+          showToast('已更新动态');
+        }}
+        onDelete={async (id) => {
+          await api.deleteMemo(id);
+          await loadMemos();
+          showToast('已删除动态');
+        }}
+        onOpenSyndicate={(m) => setSyndicateTarget(m)}
       />
 
       <EditTodoModal

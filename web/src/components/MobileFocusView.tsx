@@ -57,7 +57,7 @@ export function MobileFocusView({
             去添加待办
           </button>
           <button type="button" onClick={onGoMemos} className="nb-btn flex-1 py-3 text-xs">
-            写随手记
+            发动态
           </button>
         </div>
       </section>

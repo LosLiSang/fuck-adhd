@@ -1,6 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { Memo, Syndication } from '../types';
+import {
+  compressImageForUpload,
+  composeMemoContent,
+  formatBytes,
+  splitMemoImages,
+} from '../utils/image';
 import { MemoMarkdown } from './MemoMarkdown';
 
 interface MemoPanelProps {
@@ -10,8 +16,7 @@ interface MemoPanelProps {
   onConsumeInitialDraft?: () => void;
   onSearchChange: (q: string) => void;
   onCreate: (content: string) => Promise<void>;
-  onUpdate: (id: number, content: string) => Promise<void>;
-  onDelete: (id: number) => Promise<void>;
+  onEdit: (memo: Memo, focusImageUrl?: string | null) => void;
   onOpenSyndicate: (memo: Memo) => void;
 }
 
@@ -76,6 +81,7 @@ function renderSyndicationBadge(syn: Syndication) {
         target="_blank"
         rel="noreferrer"
         title={syn.error || syn.remote_url}
+        onClick={(e) => e.stopPropagation()}
         className={`inline-block border-2 border-[var(--color-ink)] px-1.5 py-0.5 text-[11px] font-bold no-underline ${cls}`}
       >
         {badgeText} ↗
@@ -100,28 +106,46 @@ export function MemoPanel({
   onConsumeInitialDraft,
   onSearchChange,
   onCreate,
-  onUpdate,
-  onDelete,
+  onEdit,
   onOpenSyndicate,
 }: MemoPanelProps) {
-  const [draft, setDraft] = useState(() => localStorage.getItem('fn_memo_draft') || '');
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [editText, setEditText] = useState('');
-  const [expandedMemoId, setExpandedMemoId] = useState<number | null>(null);
+  const [initialState] = useState(() =>
+    splitMemoImages(localStorage.getItem('fn_memo_draft') || '')
+  );
+  const [draftText, setDraftText] = useState(initialState.text);
+  const [draftImages, setDraftImages] = useState<Array<{ alt: string; url: string }>>(
+    initialState.images.map((img) => ({ alt: img.alt, url: img.url }))
+  );
   const [uploading, setUploading] = useState(false);
+  const [uploadNote, setUploadNote] = useState('');
   const [uploadError, setUploadError] = useState('');
   const [previewMode, setPreviewMode] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const combinedDraft = composeMemoContent(draftText, draftImages);
+
   useEffect(() => {
-    localStorage.setItem('fn_memo_draft', draft);
-  }, [draft]);
+    if (combinedDraft) {
+      localStorage.setItem('fn_memo_draft', combinedDraft);
+    } else {
+      localStorage.removeItem('fn_memo_draft');
+    }
+  }, [combinedDraft]);
 
   useEffect(() => {
     if (initialDraft && initialDraft.trim()) {
-      setDraft((prev) => (prev.trim() ? `${prev.trim()}\n${initialDraft.trim()}` : initialDraft.trim()));
+      const parsed = splitMemoImages(initialDraft.trim());
+      if (parsed.text) {
+        setDraftText((prev) => (prev.trim() ? `${prev.trim()}\n${parsed.text}` : parsed.text));
+      }
+      if (parsed.images.length > 0) {
+        setDraftImages((prev) => [
+          ...prev,
+          ...parsed.images.map((img) => ({ alt: img.alt, url: img.url })),
+        ]);
+      }
       onConsumeInitialDraft?.();
     }
   }, [initialDraft, onConsumeInitialDraft]);
@@ -140,11 +164,12 @@ export function MemoPanel({
 
   const handleSaveNew = async (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = draft.trim();
-    if (!clean || uploading) return;
-    await onCreate(clean);
-    setDraft('');
+    if (!combinedDraft.trim() || uploading) return;
+    await onCreate(combinedDraft);
+    setDraftText('');
+    setDraftImages([]);
     setPreviewMode(false);
+    setUploadNote('');
     setUploadError('');
     localStorage.removeItem('fn_memo_draft');
     if (composerRef.current) {
@@ -152,36 +177,59 @@ export function MemoPanel({
     }
   };
 
-  const insertSnippet = (snippet: string, isEdit = false) => {
-    if (isEdit) {
-      setEditText((prev) => (prev.trim() ? `${prev.replace(/\s+$/, '')}\n${snippet}` : snippet));
-      return;
-    }
+  const applyFormat = (kind: 'bold' | 'list' | 'quote' | 'code' | 'tag') => {
     const el = composerRef.current;
-    if (el && !previewMode) {
-      const start = el.selectionStart ?? draft.length;
-      const end = el.selectionEnd ?? draft.length;
-      const before = draft.slice(0, start);
-      const after = draft.slice(end);
-      const needLeadingNl = before.length > 0 && !before.endsWith('\n') ? '\n' : '';
-      const needTrailingNl = after.length > 0 && !after.startsWith('\n') ? '\n' : '';
-      const next = `${before}${needLeadingNl}${snippet}${needTrailingNl}${after}`;
-      setDraft(next);
-      requestAnimationFrame(() => autoResize(composerRef.current));
-    } else {
-      setDraft((prev) => (prev.trim() ? `${prev.replace(/\s+$/, '')}\n${snippet}` : snippet));
+    if (previewMode) setPreviewMode(false);
+    const start = el?.selectionStart ?? draftText.length;
+    const end = el?.selectionEnd ?? draftText.length;
+    const selected = draftText.slice(start, end);
+    const before = draftText.slice(0, start);
+    const after = draftText.slice(end);
+
+    let insert = '';
+    if (kind === 'bold') insert = `**${selected || '加粗文字'}**`;
+    else if (kind === 'code') insert = selected.includes('\n') ? `\`\`\`\n${selected}\n\`\`\`` : `\`${selected || '代码'}\``;
+    else if (kind === 'list') {
+      const nl = before && !before.endsWith('\n') ? '\n' : '';
+      insert = `${nl}- ${selected || '条目'}`;
+    } else if (kind === 'quote') {
+      const nl = before && !before.endsWith('\n') ? '\n' : '';
+      insert = `${nl}> ${selected || '引用'}`;
+    } else if (kind === 'tag') {
+      const sp = before && !/\s$/.test(before) ? ' ' : '';
+      insert = `${sp}#${selected || '标签'} `;
     }
+
+    setDraftText(`${before}${insert}${after}`);
+    requestAnimationFrame(() => {
+      if (!composerRef.current) return;
+      composerRef.current.focus();
+      const pos = before.length + insert.length;
+      composerRef.current.setSelectionRange(pos, pos);
+      autoResize(composerRef.current);
+    });
   };
 
-  const uploadImageFiles = async (files: File[], isEdit = false) => {
+  const uploadImageFiles = async (files: File[]) => {
     const imgs = files.filter((f) => f.type.startsWith('image/'));
     if (imgs.length === 0) return;
     setUploading(true);
     setUploadError('');
+    setUploadNote('');
     try {
-      for (const file of imgs) {
-        const res = await api.uploadImage(file);
-        insertSnippet(`![图片](${res.url})`, isEdit);
+      let savedTotal = 0;
+      const uploaded: Array<{ alt: string; url: string }> = [];
+      for (const rawFile of imgs) {
+        const compressed = await compressImageForUpload(rawFile);
+        if (compressed.size < rawFile.size) {
+          savedTotal += rawFile.size - compressed.size;
+        }
+        const res = await api.uploadImage(compressed);
+        uploaded.push({ alt: '图片', url: res.url });
+      }
+      setDraftImages((prev) => [...prev, ...uploaded]);
+      if (savedTotal > 0) {
+        setUploadNote(`已自动压缩省下 ${formatBytes(savedTotal)}`);
       }
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : '图片上传失败');
@@ -195,7 +243,7 @@ export function MemoPanel({
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b-[3px] border-[var(--color-ink)]">
         <div className="flex items-center gap-2.5">
           <h2 id="memoHeading" className="nb-heading text-2xl md:text-[28px] leading-none m-0">
-            随手记
+            动态
           </h2>
           <span className="inline-flex items-center justify-center min-w-[30px] px-2 py-0.5 bg-[var(--color-electric-cyan)] text-black border-2 border-[var(--color-ink)] text-xs font-bold">
             {memos.length}
@@ -204,7 +252,7 @@ export function MemoPanel({
         <div className="relative flex items-center w-full sm:w-auto">
           <input
             type="search"
-            aria-label="搜索随手记"
+            aria-label="搜索动态"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="搜正文或 #标签…"
@@ -254,24 +302,62 @@ export function MemoPanel({
             if (files.length > 0) void uploadImageFiles(files);
           }}
         />
+
+        {/* Compact mobile-friendly formatting toolbar */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => fileInputRef.current?.click()}
+            className="nb-btn px-2.5 py-1 text-xs shrink-0 !bg-[var(--color-electric-cyan)] !text-black"
+          >
+            {uploading ? '上传中…' : '🖼 图片'}
+          </button>
+          <button type="button" onClick={() => applyFormat('bold')} className="nb-btn px-2 py-1 text-xs shrink-0 font-extrabold">
+            B
+          </button>
+          <button type="button" onClick={() => applyFormat('list')} className="nb-btn px-2 py-1 text-xs shrink-0">
+            清单
+          </button>
+          <button type="button" onClick={() => applyFormat('quote')} className="nb-btn px-2 py-1 text-xs shrink-0">
+            引用
+          </button>
+          <button type="button" onClick={() => applyFormat('code')} className="nb-btn px-2 py-1 text-xs shrink-0 font-mono">
+            {'</>'}
+          </button>
+          <button type="button" onClick={() => applyFormat('tag')} className="nb-btn px-2 py-1 text-xs shrink-0">
+            #标签
+          </button>
+          <button
+            type="button"
+            aria-pressed={previewMode}
+            onClick={() => setPreviewMode((v) => !v)}
+            className={`nb-btn px-2.5 py-1 text-xs shrink-0 ml-auto ${
+              previewMode ? '!bg-[var(--color-ink)] !text-[var(--color-on-ink)]' : ''
+            }`}
+          >
+            {previewMode ? '继续写' : '预览'}
+          </button>
+        </div>
+
         {previewMode ? (
           <div className="min-h-[92px] p-3 border-2 border-[var(--color-ink)] bg-[var(--color-paper)]">
-            {draft.trim() ? (
-              <MemoMarkdown content={draft} onSelectTag={onSearchChange} />
+            {combinedDraft ? (
+              <MemoMarkdown content={combinedDraft} onSelectTag={onSearchChange} />
             ) : (
               <div className="text-xs font-bold opacity-60">
-                还没有内容，切回「继续写」打字或 Ctrl+V 粘贴截图。
+                还没有内容，切回「继续写」打字、选图或 Ctrl+V 粘贴截图。
               </div>
             )}
           </div>
         ) : (
           <textarea
             ref={composerRef}
-            aria-label="随手记内容"
+            aria-label="动态内容"
             rows={3}
-            value={draft}
+            value={draftText}
             onChange={(e) => {
-              setDraft(e.target.value);
+              setDraftText(e.target.value);
               autoResize(e.target);
             }}
             onPaste={(e) => {
@@ -291,42 +377,51 @@ export function MemoPanel({
                 handleSaveNew(e);
               }
             }}
-            placeholder="想到什么写什么，支持 Markdown、#标签，可直接 Ctrl+V 贴图，Ctrl+Enter 秒存。"
+            placeholder="发一条动态，支持 Markdown、#标签、手机选图自动压缩，Ctrl+V 直接贴图。"
             className="nb-input w-full p-3 text-sm resize-none min-h-[92px] overflow-hidden"
           />
         )}
+
+        {!previewMode && draftImages.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {draftImages.map((img, idx) => (
+              <div
+                key={`${img.url}-${idx}`}
+                className="relative w-20 h-20 border-2 border-[var(--color-ink)] bg-[var(--color-paper)] p-0.5"
+              >
+                <img src={img.url} alt={img.alt} className="w-full h-full object-cover" />
+                <button
+                  type="button"
+                  aria-label="删除这张图片"
+                  onClick={() => setDraftImages((prev) => prev.filter((_, i) => i !== idx))}
+                  className="absolute -top-2 -right-2 w-5 h-5 border-2 border-[var(--color-ink)] bg-[var(--color-hot-pink)] text-white text-[11px] font-bold leading-none flex items-center justify-center cursor-pointer"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {uploadNote && (
+          <div className="text-[11px] font-bold px-2 py-1 border-2 border-[var(--color-ink)] bg-[var(--color-paper)]">
+            {uploadNote}
+          </div>
+        )}
+
         {uploadError && (
           <div className="text-xs font-bold px-2 py-1 border-2 border-[var(--color-ink)] bg-[var(--color-hot-pink)] text-white">
             {uploadError}
           </div>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={uploading}
-              onClick={() => fileInputRef.current?.click()}
-              className="nb-btn px-2.5 py-1.5 text-xs"
-            >
-              {uploading ? '上传中…' : '🖼 插图'}
-            </button>
-            <button
-              type="button"
-              aria-pressed={previewMode}
-              onClick={() => setPreviewMode((v) => !v)}
-              className={`nb-btn px-2.5 py-1.5 text-xs ${
-                previewMode ? '!bg-[var(--color-electric-cyan)] !text-black' : ''
-              }`}
-            >
-              {previewMode ? '继续写' : '预览'}
-            </button>
-          </div>
+
+        <div className="flex justify-end">
           <button
             type="submit"
-            disabled={uploading}
+            disabled={uploading || !combinedDraft.trim()}
             className="nb-btn nb-btn-ink px-4 py-2 text-xs"
           >
-            存下这条 ↗
+            发动态 ↗
           </button>
         </div>
       </form>
@@ -334,7 +429,7 @@ export function MemoPanel({
       <div className="flex flex-col gap-3.5">
         {memos.length === 0 ? (
           <div className="border-2 border-dashed border-[var(--color-ink)] bg-[var(--color-slab)] p-4 text-xs font-bold">
-            {searchQuery ? '没有匹配的随手记。' : '写下第一句碎碎念，Ctrl+Enter 直接落库。'}
+            {searchQuery ? '没有匹配的动态。' : '发第一条动态，点击正文或图片即可编辑/删除。'}
           </div>
         ) : (
           memos.map((m) => (
@@ -345,104 +440,32 @@ export function MemoPanel({
                 </span>
                 <button
                   type="button"
-                  aria-expanded={expandedMemoId === m.id}
-                  onClick={() => setExpandedMemoId((prev) => (prev === m.id ? null : m.id))}
-                  className={`nb-btn px-2 py-1 text-[11px] ${
-                    expandedMemoId === m.id ? 'nb-btn-ink' : ''
-                  }`}
+                  onClick={() => onOpenSyndicate(m)}
+                  className="nb-btn px-2 py-1 text-[11px] !bg-[var(--color-acid-lime)] !text-black hover:!bg-[var(--color-electric-cyan)]"
                 >
-                  ⋯
+                  分发 ↗
                 </button>
               </div>
-              {expandedMemoId === m.id && (
-                <div className="flex flex-wrap gap-1.5 mb-2.5 pb-2 border-b-2 border-dashed border-[var(--color-ink)]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExpandedMemoId(null);
-                      onOpenSyndicate(m);
-                    }}
-                    className="nb-btn px-2 py-1 text-[11px] !bg-[var(--color-acid-lime)] !text-black hover:!bg-[var(--color-electric-cyan)]"
-                  >
-                    分发 ↗
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExpandedMemoId(null);
-                      setEditingId(m.id);
-                      setEditText(m.content);
-                    }}
-                    className="nb-btn px-2 py-1 text-[11px]"
-                  >
-                    编辑
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExpandedMemoId(null);
-                      onDelete(m.id);
-                    }}
-                    className="nb-btn px-2 py-1 text-[11px] hover:!bg-[var(--color-hot-pink)] hover:!text-white"
-                  >
-                    删除
-                  </button>
-                </div>
-              )}
 
-              {editingId === m.id ? (
-                <div className="flex flex-col gap-2">
-                  <textarea
-                    aria-label="编辑随手记"
-                    value={editText}
-                    onChange={(e) => setEditText(e.target.value)}
-                    onPaste={(e) => {
-                      const items = Array.from(e.clipboardData?.items || []);
-                      const imgFiles = items
-                        .filter((it) => it.kind === 'file' && it.type.startsWith('image/'))
-                        .map((it) => it.getAsFile())
-                        .filter((f): f is File => Boolean(f));
-                      if (imgFiles.length > 0) {
-                        e.preventDefault();
-                        void uploadImageFiles(imgFiles, true);
-                      }
-                    }}
-                    onKeyDown={async (e) => {
-                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                        e.preventDefault();
-                        if (editText.trim()) {
-                          await onUpdate(m.id, editText.trim());
-                          setEditingId(null);
-                        }
-                      }
-                    }}
-                    className="nb-input w-full p-2.5 text-sm min-h-[82px]"
-                    autoFocus
-                  />
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setEditingId(null)}
-                      className="nb-btn px-3 py-1 text-xs"
-                    >
-                      取消
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!editText.trim()) return;
-                        await onUpdate(m.id, editText.trim());
-                        setEditingId(null);
-                      }}
-                      className="nb-btn nb-btn-primary px-3 py-1 text-xs"
-                    >
-                      保存
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <MemoMarkdown content={m.content} onSelectTag={onSearchChange} />
-              )}
+              <div
+                role="button"
+                tabIndex={0}
+                title="点击编辑文字或图片"
+                onClick={() => onEdit(m, null)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onEdit(m, null);
+                  }
+                }}
+                className="cursor-pointer hover:bg-[var(--color-slab)]/50 transition-colors -mx-1 px-1 py-0.5"
+              >
+                <MemoMarkdown
+                  content={m.content}
+                  onSelectTag={onSearchChange}
+                  onImageClick={(url) => onEdit(m, url)}
+                />
+              </div>
 
               {m.syndications && m.syndications.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 mt-3 pt-2.5 border-t-2 border-[var(--color-ink)]">
