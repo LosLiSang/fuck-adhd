@@ -271,9 +271,11 @@ export default function App() {
       {/* Compact Header */}
       <header className="nb-panel px-3.5 sm:px-4 py-2.5 sm:py-3 mb-4 sm:mb-5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 bg-[var(--color-ink)] text-[var(--color-acid-lime)] border-2 border-[var(--color-ink)] nb-heading text-sm sm:text-base shrink-0">
-            FA
-          </span>
+          <img
+            src="/icon-192.png"
+            alt="fuck-adhd"
+            className="w-8 h-8 sm:w-9 sm:h-9 border-2 border-[var(--color-ink)] bg-[var(--color-paper)] object-cover shrink-0"
+          />
           <div className="flex items-center gap-2 min-w-0">
             <span className="nb-heading text-xl sm:text-2xl leading-none">FUCK-ADHD</span>
             <span
