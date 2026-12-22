@@ -75,8 +75,19 @@ export function MobileFocusView({
         }
       : null;
 
+  const imp = Boolean(current.is_important);
+  const urg = current.is_urgent !== false;
+  const focusBg =
+    imp && urg
+      ? 'nb-todo-q1'
+      : imp && !urg
+        ? 'nb-todo-q2'
+        : !imp && urg
+          ? 'nb-todo-q3'
+          : 'nb-todo-q4';
+
   return (
-    <section className="nb-panel p-4 flex flex-col gap-4">
+    <section className={`nb-panel p-4 flex flex-col gap-4 ${focusBg}`}>
       <div className="flex items-center justify-between gap-2 pb-2.5 border-b-[3px] border-[var(--color-ink)]">
         <span className="nb-label">只看这一件</span>
         {openTodos.length > 1 && (
@@ -171,7 +182,7 @@ export function MobileFocusView({
       </h2>
 
       {current.stage_note && (
-        <div className="text-xs font-bold p-2.5 border-l-4 border-[var(--color-ink)] bg-[var(--color-slab)]">
+        <div className="text-xs font-bold p-2.5 border-l-4 border-[var(--color-ink)] bg-[var(--q-note-bg)]">
           ↪ 上一步记录：{current.stage_note}
         </div>
       )}

@@ -27,6 +27,7 @@ function getQuadrantMeta(isImportant?: boolean, isUrgent?: boolean) {
       key: 'q1' as const,
       label: '🔥 立刻干',
       badgeCls: 'bg-[var(--color-hot-pink)] text-white',
+      cardCls: 'nb-todo-q1',
     };
   }
   if (imp && !urg) {
@@ -34,6 +35,7 @@ function getQuadrantMeta(isImportant?: boolean, isUrgent?: boolean) {
       key: 'q2' as const,
       label: '🎯 稳步推',
       badgeCls: 'bg-[var(--color-acid-lime)] text-black',
+      cardCls: 'nb-todo-q2',
     };
   }
   if (!imp && urg) {
@@ -41,12 +43,14 @@ function getQuadrantMeta(isImportant?: boolean, isUrgent?: boolean) {
       key: 'q3' as const,
       label: '⚡ 速清',
       badgeCls: 'bg-[var(--color-electric-cyan)] text-black',
+      cardCls: 'nb-todo-q3',
     };
   }
   return {
     key: 'q4' as const,
     label: '🧊 佛系',
     badgeCls: 'bg-[var(--color-slab)] text-[var(--color-ink)]',
+    cardCls: 'nb-todo-q4',
   };
 }
 
@@ -240,8 +244,10 @@ export function TodoPanel({
               <li
                 key={t.id}
                 className={`nb-card p-3 flex flex-col gap-2.5 ${
-                  cd.urgent || (!isDone && qMeta.key === 'q1') ? 'nb-todo-due' : ''
-                } ${isDone ? '!bg-[var(--color-slab)] !shadow-none hover:!transform-none' : ''}`}
+                  isDone
+                    ? '!bg-[var(--color-slab)] !shadow-none opacity-65 hover:!transform-none'
+                    : `${qMeta.cardCls} ${cd.urgent ? 'nb-todo-due' : ''}`
+                }`}
               >
                 <div
                   className={`flex items-start justify-between gap-2 ${!isDone ? 'cursor-pointer group' : ''}`}
@@ -292,7 +298,7 @@ export function TodoPanel({
                   </div>
                 </div>
                 {!isDone && t.stage_note && (
-                  <div className="text-xs font-bold px-2 py-1 border-l-[3px] border-[var(--color-ink)] bg-[var(--color-slab)] break-words">
+                  <div className="text-xs font-bold px-2 py-1 border-l-[3px] border-[var(--color-ink)] bg-[var(--q-note-bg)] break-words">
                     ↪ 上一步：{t.stage_note}
                   </div>
                 )}
